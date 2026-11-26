@@ -4,11 +4,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2, Target } from "lucide-react";
 import { useState } from "react";
 
-import { lerForm, nulo, numeroOuNulo, pct, useInvalidarComercial, useOpcoes, useUsuarios } from "@/components/comercial/dados";
+import { lerForm, numeroOuNulo, pct, useEquipesOpcoes, useInvalidarComercial, useOpcoes, useUsuarios } from "@/components/comercial/dados";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
-import { CampoDrawer, Drawer } from "@/components/flic/drawer";
+import { CampoDrawer, Drawer, LinhaCampos } from "@/components/flic/drawer";
 import { useAtalhoNovo } from "@/components/flic/eventos";
 import { NativeSelect } from "@/components/flic/form";
 import { KpiCard, Metricas } from "@/components/flic/kpi-card";
@@ -24,6 +24,8 @@ import { type Forecast, INDICADORES_META, type IndicadorMeta, type Meta } from "
 
 const ehMoeda = (i: string) => INDICADORES_META.find((x) => x.valor === i)?.moeda ?? false;
 const rotuloIndicador = (i: string) => INDICADORES_META.find((x) => x.valor === i)?.rotulo ?? i;
+const LEGADO = "legado";
+const equipeDe = (m: Meta) => m.equipe_nome ?? m.equipe;
 const valorMeta = (i: string, v: string) => (ehMoeda(i) ? <Dinheiro valor={v} /> : <span className="num">{numero(v)}</span>);
 
 export default function MetasPage() {
@@ -36,7 +38,7 @@ export default function MetasPage() {
   const { data: metas, isPending } = useQuery({ queryKey: ["comercial", "metas"], queryFn: () => api.get<Meta[]>("/comercial/metas") });
   const { data: fc, isPending: carregandoFc } = useQuery({ queryKey: ["comercial", "forecast"], queryFn: () => api.get<Forecast>("/comercial/forecast") });
 
-  const filtradas = (metas ?? []).filter((m) => `${m.nome} ${m.responsavel_nome ?? ""} ${m.equipe ?? ""}`.toLowerCase().includes(q.toLowerCase()));
+  const filtradas = (metas ?? []).filter((m) => `${m.nome} ${m.responsavel_nome ?? ""} ${equipeDe(m) ?? ""}`.toLowerCase().includes(q.toLowerCase()));
 
   const colunas: Coluna<Meta>[] = [
     {
@@ -49,7 +51,7 @@ export default function MetasPage() {
         </>
       ),
     },
-    { id: "resp", titulo: "Pessoa / equipe", celula: (m) => (m.responsavel_tipo === "equipe" ? m.equipe : m.responsavel_nome) ?? "—" },
+    { id: "resp", titulo: "Pessoa / equipe", celula: (m) => (m.responsavel_tipo === "equipe" ? equipeDe(m) : m.responsavel_nome) ?? "—" },
     { id: "periodo", titulo: "Período", celula: (m) => `${data(m.inicio)} – ${data(m.fim)}` },
     { id: "alvo", titulo: "Meta", alinhar: "direita", celula: (m) => valorMeta(m.indicador, m.alvo) },
     {
@@ -88,7 +90,7 @@ export default function MetasPage() {
           colunas: [
             { titulo: "Meta", valor: (m: Meta) => m.nome },
             { titulo: "Indicador", valor: (m: Meta) => rotuloIndicador(m.indicador) },
-            { titulo: "Responsável", valor: (m: Meta) => (m.responsavel_tipo === "equipe" ? m.equipe : m.responsavel_nome) ?? "" },
+            { titulo: "Responsável", valor: (m: Meta) => (m.responsavel_tipo === "equipe" ? equipeDe(m) : m.responsavel_nome) ?? "" },
             { titulo: "Início", valor: (m: Meta) => data(m.inicio) },
             { titulo: "Fim", valor: (m: Meta) => data(m.fim) },
             { titulo: "Alvo", valor: (m: Meta) => m.alvo },
@@ -147,7 +149,10 @@ function MetaForm({ aberto, meta, onFechar }: { aberto: boolean; meta: Meta | nu
 function MetaCorpo({ meta, onFechar }: { meta: Meta | null; onFechar: () => void }) {
   const { data: usuarios } = useUsuarios();
   const { data: opcoes } = useOpcoes();
+  const { data: equipes } = useEquipesOpcoes();
   const invalidar = useInvalidarComercial();
+  // meta antiga com equipe em texto (sem cadastro): continua aceita até trocar para uma equipe cadastrada
+  const legado = !!meta && meta.responsavel_tipo === "equipe" && meta.equipe_id == null && !!meta.equipe;
   const [tipo, setTipo] = useState<"pessoa" | "equipe">(meta?.responsavel_tipo ?? "pessoa");
   const salvar = useMutation({
     mutationFn: (corpo: Record<string, unknown>) => (meta ? api.patch<Meta>(`/comercial/metas/${meta.id}`, corpo) : api.post<Meta>("/comercial/metas", corpo)),
@@ -169,7 +174,11 @@ function MetaCorpo({ meta, onFechar }: { meta: Meta | null; onFechar: () => void
       nome: f.nome.trim(),
       responsavel_tipo: tipo,
       responsavel_id: tipo === "pessoa" ? numeroOuNulo(f.responsavel_id) : null,
-      equipe: tipo === "equipe" ? nulo(f.equipe) : null,
+      ...(tipo === "equipe"
+        ? f.equipe_id === LEGADO
+          ? { equipe: meta?.equipe ?? null }
+          : { equipe_id: numeroOuNulo(f.equipe_id), equipe: null }
+        : { equipe_id: null, equipe: null }),
       inicio: f.inicio,
       fim: f.fim,
       indicador: f.indicador as IndicadorMeta,
@@ -201,18 +210,30 @@ function MetaCorpo({ meta, onFechar }: { meta: Meta | null; onFechar: () => void
           </NativeSelect>
         </CampoDrawer>
       ) : (
-        <CampoDrawer rotulo="Equipe" obrigatorio>
-          <Input name="equipe" required defaultValue={meta?.equipe ?? ""} placeholder="Ex.: Comercial" />
+        <CampoDrawer
+          rotulo="Equipe"
+          obrigatorio
+          dica={(equipes ?? []).length === 0 ? "Cadastre equipes em Configurações › Equipes." : "A apuração soma os membros da equipe."}
+        >
+          <NativeSelect name="equipe_id" required defaultValue={legado ? LEGADO : String(meta?.equipe_id ?? "")}>
+            <option value="">Selecione</option>
+            {legado && <option value={LEGADO}>{meta?.equipe} (sem cadastro)</option>}
+            {(equipes ?? []).map((eq) => (
+              <option key={eq.id} value={eq.id}>
+                {eq.nome}
+              </option>
+            ))}
+          </NativeSelect>
         </CampoDrawer>
       )}
-      <div className="grid grid-cols-2 gap-3">
+      <LinhaCampos>
         <CampoDrawer rotulo="Início" obrigatorio>
           <Input name="inicio" type="date" required defaultValue={meta?.inicio ?? ""} />
         </CampoDrawer>
         <CampoDrawer rotulo="Fim" obrigatorio>
           <Input name="fim" type="date" required defaultValue={meta?.fim ?? ""} />
         </CampoDrawer>
-      </div>
+      </LinhaCampos>
       <CampoDrawer rotulo="Indicador" obrigatorio>
         <NativeSelect name="indicador" defaultValue={meta?.indicador ?? "receita_unica_ganha"}>
           {INDICADORES_META.map((i) => (

@@ -75,7 +75,7 @@ export function TelaGovernanca() {
           (podeVer("comercial.recursos") ? (
             <TelaModelos embutida classificacaoPadrao="geral" />
           ) : (
-            <p className="text-sm text-muted">Seu perfil não tem acesso aos modelos de comunicação.</p>
+            <p className="text-sm text-muted">Seu perfil não tem acesso aos modelos de e-mail.</p>
           ))}
       </div>
     </>

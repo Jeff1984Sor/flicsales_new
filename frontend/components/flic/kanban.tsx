@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * Kanban genérico (protótipo `.kanban` / `.column` / `.deal`): colunas com contagem e cartões clicáveis.
+ * Kanban genérico em estilo quadro (protótipo `.kanban` / `.column` / `.deal`): colunas lado a lado ocupando a
+ * largura, rolagem horizontal quando não cabem, cabeçalho com nome, quantidade e resumo; cartões compactos.
  *
  * Props:
- *  - `colunas: { id: string; titulo: string; subtitulo?: string; itens: T[] }[]`
- *        subtitulo ex.: "50% · limite de 10 dias"
+ *  - `colunas: { id: string; titulo: string; subtitulo?: string; resumo?: ReactNode; itens: T[] }[]`
+ *        subtitulo ex.: "50% · limite de 10 dias"; resumo ex.: <Dinheiro valor={soma} /> (soma da etapa)
  *  - `chave: (item: T) => string | number`
  *  - `cartao: (item: T) => ReactNode`          conteúdo do cartão (use <CartaoKanban> abaixo ou o seu)
  *  - `onCartao?: (item: T) => void`            clique (abre o drawer do registro)
@@ -26,6 +27,8 @@ export interface ColunaKanban<T> {
   id: string;
   titulo: string;
   subtitulo?: string;
+  /** Resumo no cabeçalho (ex.: soma do valor da etapa). */
+  resumo?: React.ReactNode;
   itens: T[];
 }
 
@@ -50,7 +53,7 @@ export function Kanban<T>({
   const [sobre, setSobre] = useState<string | null>(null);
 
   return (
-    <div className={cn("grid grid-cols-1 gap-2 sm:grid-cols-2 md:gap-[15px] min-[1100px]:grid-cols-[repeat(var(--cols),minmax(0,1fr))]", className)} style={{ "--cols": Math.max(colunas.length, 1) } as React.CSSProperties}>
+    <div className={cn("-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-3", className)}>
       {colunas.map((c) => (
         <section
           key={c.id}
@@ -74,13 +77,24 @@ export function Kanban<T>({
                 }
               : undefined
           }
-          className={cn("min-h-[350px] rounded-[9px] bg-subtle p-[9px] md:p-3.5", sobre === c.id && "ring-2 ring-accent")}
+          className={cn(
+            "flex min-h-[420px] min-w-[250px] flex-1 basis-0 snap-start flex-col rounded-[9px] border border-line bg-subtle",
+            sobre === c.id && "ring-2 ring-accent",
+          )}
         >
-          <h3 className="flex justify-between text-xs font-bold">
-            <span>{c.titulo}</span>
-            <span className="num text-muted">{c.itens.length}</span>
-          </h3>
-          {c.subtitulo && <p className="mt-0.5 text-[11px] text-muted">{c.subtitulo}</p>}
+          <header className="border-b border-line px-3 pt-3 pb-2.5">
+            <h3 className="flex items-center justify-between gap-2 text-xs font-bold">
+              <span className="truncate" title={c.titulo}>
+                {c.titulo}
+              </span>
+              <span className="num shrink-0 rounded-full bg-surface px-2 py-0.5 text-[11px] text-muted" aria-label={`${c.itens.length} registro(s)`}>
+                {c.itens.length}
+              </span>
+            </h3>
+            {c.resumo != null && <div className="mt-1 text-sm font-bold">{c.resumo}</div>}
+            {c.subtitulo && <p className="mt-0.5 text-[11px] text-muted">{c.subtitulo}</p>}
+          </header>
+          <div className="flex flex-1 flex-col gap-2 p-2">
           {c.itens.length === 0 && <p className="mt-6 text-center text-[11px] text-muted">{vazioColuna}</p>}
           {c.itens.map((item) => (
             <article
@@ -98,13 +112,14 @@ export function Kanban<T>({
               }
               tabIndex={onCartao ? 0 : undefined}
               className={cn(
-                "mt-3.5 rounded-[8px] border border-line bg-surface p-2.5 shadow-[0_3px_5px_#00000003] transition hover:border-primary md:p-4",
+                "rounded-[8px] border border-line bg-surface p-2.5 shadow-xs transition hover:border-primary",
                 onCartao && "cursor-pointer",
               )}
             >
               {cartao(item)}
             </article>
           ))}
+          </div>
         </section>
       ))}
     </div>
@@ -128,10 +143,10 @@ export function CartaoKanban({
   return (
     <>
       {etiqueta}
-      <strong className="my-3 block">{titulo}</strong>
-      {subtitulo && <p className="text-[11px] text-muted">{subtitulo}</p>}
-      {valor && <h4 className="mt-5 text-sm font-bold">{valor}</h4>}
-      {rodape && <p className="mt-1.5 text-[11px] text-muted">{rodape}</p>}
+      <strong className="mt-1.5 block text-[13px] leading-snug">{titulo}</strong>
+      {subtitulo && <p className="mt-0.5 truncate text-[11px] text-muted">{subtitulo}</p>}
+      {valor && <h4 className="mt-2 text-[13px] font-bold">{valor}</h4>}
+      {rodape && <p className="mt-1 line-clamp-2 text-[11px] text-muted">{rodape}</p>}
     </>
   );
 }

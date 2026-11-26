@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * TelaModelos — "Modelos de comunicação" (Comercial) e "Modelos de e-mail" (Núcleo › Governança de ajustes):
+ * TelaModelos — "Modelos de e-mail" (Comercial e Núcleo › Governança de ajustes):
  * o mesmo componente, filtrado pela classificação do modelo (comercial · financeiro · geral).
  *
  * Props:
@@ -141,7 +141,7 @@ export function TelaModelos({
         </div>
       ) : (
         <PageHeader
-          titulo="Modelos de comunicação"
+          titulo="Modelos de e-mail"
           descricao="Roteiros e mensagens revisados, com variáveis do registro. Nada é enviado daqui."
           acao={botaoNovo}
         />
@@ -150,7 +150,7 @@ export function TelaModelos({
         busca={{ valor: q, onChange: setQ, placeholder: "Filtrar registros desta tela" }}
         chips={{ opcoes: [{ valor: "todos", rotulo: "Todos" }, ...CANAIS_MODELO.map((c) => ({ valor: c.valor, rotulo: c.rotulo }))], valor: canal, onChange: setCanal }}
         exportar={{
-          nome: embutida ? "modelos-email" : "modelos-comunicacao",
+          nome: "modelos-email",
           linhas: lista,
           colunas: [
             { titulo: "Nome", valor: (m: ModeloComunicacao) => m.nome },
@@ -189,7 +189,7 @@ export function TelaModelos({
       <Drawer
         aberto={form.aberto}
         onFechar={() => setForm({ aberto: false, m: null })}
-        titulo={form.m ? "Editar · Modelos de comunicação" : "Novo registro · Modelos de comunicação"}
+        titulo={form.m ? "Editar · Modelos de e-mail" : "Novo registro · Modelos de e-mail"}
       >
         {form.aberto && (
           <FormModelo

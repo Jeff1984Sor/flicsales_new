@@ -6,6 +6,7 @@
  *
  *  - `useOpcoes()`           GET /comercial/oportunidades/opcoes (cache de 1 min)
  *  - `useUsuarios()`         GET /config/usuarios/opcoes
+ *  - `useEquipesOpcoes()`    GET /config/equipes/opcoes (equipes ativas: metas e filtros)
  *  - `useInvalidarComercial()` → função que invalida tudo do Comercial (depois de qualquer mutação)
  *  - `nulo(v)`               "" → null (campo vazio numérico/data vai como null, não "")
  *  - `lerForm(form)`         FormData → Record<string, string>
@@ -18,6 +19,7 @@ import { useCallback, useId } from "react";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { OpcoesComerciais, UsuarioOpcao } from "@/lib/tipos-comercial";
+import type { EquipeOpcao } from "@/lib/tipos-equipes";
 
 export const CHAVE = "comercial";
 
@@ -33,6 +35,14 @@ export function useUsuarios() {
   return useQuery({
     queryKey: ["usuarios", "opcoes"],
     queryFn: () => api.get<UsuarioOpcao[]>("/config/usuarios/opcoes"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useEquipesOpcoes() {
+  return useQuery({
+    queryKey: ["equipes", "opcoes"],
+    queryFn: () => api.get<EquipeOpcao[]>("/config/equipes/opcoes"),
     staleTime: 5 * 60_000,
   });
 }

@@ -20,6 +20,8 @@ class EtapaOut(Schema):
     probabilidade: int
     limite_dias: int | None
     criterios: str | None
+    objetivo: str | None = None  # até 200 (0009)
+    descricao: str | None = None  # até 1500; aparece no detalhe da oportunidade (0009)
 
 
 class FunilOut(Schema):
@@ -29,9 +31,24 @@ class FunilOut(Schema):
     etapas: list[EtapaOut] = []
 
 
+# objetivo/descrição: o limite (200/1500) é regra de negócio (400 com mensagem); o max_length aqui só barra abuso
+TextoEtapa = str | None
+
+
+class EtapaNova(BaseModel):
+    """Etapa criada junto com o funil (contrato parte 3, 4.2)."""
+
+    nome: str = Field(min_length=1, max_length=80)
+    probabilidade: int | None = None  # ausente = padrão crescente até 80%
+    limite_dias: int | None = None
+    objetivo: TextoEtapa = Field(default=None, max_length=5000)
+    descricao: TextoEtapa = Field(default=None, max_length=20000)
+    criterios: Texto = None
+
+
 class FunilCriar(BaseModel):
     nome: str = Field(min_length=1, max_length=120)
-    etapas: list[str]
+    etapas: list[EtapaNova | str]  # nomes (formato antigo) ou etapas completas
 
 
 class FunilAtualizar(BaseModel):
@@ -45,10 +62,28 @@ class EtapaConfig(BaseModel):
     probabilidade: int
     limite_dias: int | None = None
     criterios: Texto = None
+    # ausentes numa etapa existente = mantêm o valor gravado
+    objetivo: TextoEtapa = Field(default=None, max_length=5000)
+    descricao: TextoEtapa = Field(default=None, max_length=20000)
 
 
 class EtapasConfig(BaseModel):
     etapas: list[EtapaConfig]
+
+
+class EscreverEtapaIn(BaseModel):
+    """✧ Escrever com IA: objetivo (até 200) ou descrição (até 1500) da etapa."""
+
+    campo: Literal["objetivo", "descricao"]
+    funil_nome: str | None = Field(default=None, max_length=120)
+    etapa_nome: str = Field(min_length=1, max_length=80)
+    etapas_do_funil: list[str] = Field(default_factory=list, max_length=30)
+    texto_atual: str | None = Field(default=None, max_length=20000)
+
+
+class EscreverEtapaOut(BaseModel):
+    texto: str
+    origem: Literal["ia"] = "ia"
 
 
 # ------------------------------------------------------------------------------------------------ oportunidades
@@ -93,6 +128,8 @@ class OportunidadeOut(Schema):
     etapa_id: int | None
     etapa_nome: str | None = None
     etapa_probabilidade: int | None = None
+    etapa_objetivo: str | None = None  # 0009: objetivo e descrição da etapa atual (detalhe da negociação)
+    etapa_descricao: str | None = None
     resultado: str
     empresa_id: int | None
     empresa_nome: str | None = None
@@ -160,6 +197,33 @@ class OportunidadeDetalhe(OportunidadeOut):
 
 class MoverIn(BaseModel):
     etapa_id: int
+
+
+# ------------------------------------------------------------------------------------------------ contatos da oportunidade
+class ContatoOportunidadeOut(BaseModel):
+    pessoa_id: int
+    nome: str
+    email: str | None = None
+    telefone: str | None = None
+    cargo: str | None = None
+    papel: str | None = None
+    principal: bool = False
+    opt_out: bool = False
+
+
+class NovaPessoaContato(BaseModel):
+    nome: str = Field(min_length=1, max_length=200)
+    email: str | None = Field(default=None, max_length=200)
+    telefone: str | None = Field(default=None, max_length=30)
+    cargo: str | None = Field(default=None, max_length=120)
+
+
+class AssociarContatoIn(BaseModel):
+    """Associa uma pessoa existente (`pessoa_id`) ou cadastra uma nova (`nova_pessoa`, empresa = da oportunidade)."""
+
+    pessoa_id: int | None = None
+    papel: str | None = Field(default=None, max_length=200)
+    nova_pessoa: NovaPessoaContato | None = None
 
 
 class GanharIn(BaseModel):
@@ -230,6 +294,17 @@ class OpcoesComerciais(BaseModel):
 
 
 # ------------------------------------------------------------------------------------------------ atividades
+class ParticipanteOut(BaseModel):
+    id: int
+    nome: str
+    email: str | None = None
+
+
+class FusoOut(BaseModel):
+    valor: str  # America/Sao_Paulo
+    rotulo: str  # Brasília (UTC−3)
+
+
 TipoAtividade = Literal["tarefa", "email", "ligacao", "whatsapp", "reuniao"]
 
 
@@ -244,6 +319,7 @@ class AtividadeCriar(BaseModel):
     hora_fim: time | None = None
     fuso: str | None = Field(default=None, max_length=40)
     participantes: Texto = None
+    participantes_ids: list[int] = Field(default_factory=list, max_length=100)  # pessoas (0009)
     canal: str | None = Field(default=None, max_length=300)
     objetivo: Texto = None
     resultado: Texto = None
@@ -261,6 +337,7 @@ class AtividadeAtualizar(BaseModel):
     hora_fim: time | None = None
     fuso: str | None = Field(default=None, max_length=40)
     participantes: Texto = None
+    participantes_ids: list[int] | None = Field(default=None, max_length=100)
     canal: str | None = Field(default=None, max_length=300)
     objetivo: Texto = None
     resultado: Texto = None
@@ -285,6 +362,8 @@ class AtividadeOut(Schema):
     hora_fim: time | None
     fuso: str
     participantes: str | None
+    participantes_ids: list[int] = []
+    participantes_detalhe: list[ParticipanteOut] = []
     canal: str | None
     objetivo: str | None
     resultado: str | None
@@ -455,7 +534,8 @@ class MetaCriar(BaseModel):
     nome: str = Field(min_length=1, max_length=150)
     responsavel_tipo: Literal["pessoa", "equipe"] = "pessoa"
     responsavel_id: int | None = None
-    equipe: str | None = Field(default=None, max_length=120)
+    equipe_id: int | None = None  # 0009: equipe cadastrada (obrigatória quando responsavel_tipo = equipe)
+    equipe: str | None = Field(default=None, max_length=120)  # legado: só metas antigas
     inicio: date
     fim: date
     indicador: IndicadorMeta
@@ -467,6 +547,7 @@ class MetaAtualizar(BaseModel):
     nome: str | None = Field(default=None, min_length=1, max_length=150)
     responsavel_tipo: Literal["pessoa", "equipe"] | None = None
     responsavel_id: int | None = None
+    equipe_id: int | None = None
     equipe: str | None = Field(default=None, max_length=120)
     inicio: date | None = None
     fim: date | None = None
@@ -481,6 +562,8 @@ class MetaOut(Schema):
     responsavel_tipo: str
     responsavel_id: int | None
     responsavel_nome: str | None = None
+    equipe_id: int | None = None
+    equipe_nome: str | None = None  # nome da equipe cadastrada (ou o texto legado)
     equipe: str | None
     inicio: date
     fim: date

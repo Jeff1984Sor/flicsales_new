@@ -43,15 +43,18 @@ def validar_periodo(inicio: date | None, fim: date | None) -> None:
 
 
 def validar_meta(*, nome: str | None, responsavel_tipo: str, responsavel_id: int | None, equipe: str | None,
-                 inicio: date | None, fim: date | None, indicador: str, alvo) -> None:
+                 inicio: date | None, fim: date | None, indicador: str, alvo, equipe_id: int | None = None,
+                 equipe_legada: bool = False) -> None:
+    """Meta de equipe usa uma equipe cadastrada (`equipe_id`); o texto `equipe` só vale para metas antigas
+    (`equipe_legada=True`: a meta já existia com o texto e não trocou de equipe)."""
     if not (nome or "").strip():
         raise RegraViolada("Informe o nome da meta.")
     if responsavel_tipo not in ("pessoa", "equipe"):
         raise RegraViolada("Responsável da meta: pessoa ou equipe.")
     if responsavel_tipo == "pessoa" and not responsavel_id:
         raise RegraViolada("Escolha a pessoa responsável pela meta.")
-    if responsavel_tipo == "equipe" and not (equipe or "").strip():
-        raise RegraViolada("Informe o nome da equipe.")
+    if responsavel_tipo == "equipe" and not equipe_id and not (equipe_legada and (equipe or "").strip()):
+        raise RegraViolada("Escolha uma equipe cadastrada para a meta (Administração › Usuários e perfis › Equipes).")
     validar_periodo(inicio, fim)
     if indicador not in INDICADORES_META:
         raise RegraViolada("Indicador de meta desconhecido.")

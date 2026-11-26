@@ -10,7 +10,7 @@ import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
 import { Dinheiro } from "@/components/flic/dinheiro";
-import { CampoDrawer, Drawer } from "@/components/flic/drawer";
+import { CampoDrawer, Drawer, GradeDrawer } from "@/components/flic/drawer";
 import { NativeSelect } from "@/components/flic/form";
 import { notificar } from "@/components/flic/toast";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ export function PropostaForm({
   oportunidadeId?: number | null;
 }) {
   return (
-    <Drawer aberto={aberto} onFechar={onFechar} titulo={proposta ? "Editar proposta" : "Novo registro · Propostas"}>
+    <Drawer aberto={aberto} onFechar={onFechar} largura="metade" titulo={proposta ? "Editar proposta" : "Novo registro · Propostas"}>
       {aberto && <Corpo key={proposta?.id ?? "nova"} proposta={proposta} oportunidadeId={oportunidadeId} onFechar={onFechar} />}
     </Drawer>
   );
@@ -96,7 +96,8 @@ function Corpo({ proposta, oportunidadeId, onFechar }: { proposta?: Proposta | n
 
   return (
     <form id="form-proposta" onSubmit={enviar}>
-      <CampoDrawer rotulo="Título" obrigatorio>
+      <GradeDrawer>
+      <CampoDrawer rotulo="Título" obrigatorio className="col-span-full">
         <Input name="titulo" required defaultValue={proposta?.titulo ?? ""} maxLength={200} />
       </CampoDrawer>
       <CampoDrawer rotulo="Oportunidade" obrigatorio>
@@ -115,7 +116,7 @@ function Corpo({ proposta, oportunidadeId, onFechar }: { proposta?: Proposta | n
       <CampoDrawer rotulo="Versão" obrigatorio dica={proposta ? "Para nova versão, use Duplicar." : "Em branco: próxima versão automaticamente."}>
         <Input name="versao" type="number" min={1} step={1} defaultValue={proposta?.versao ?? ""} disabled={!!proposta} />
       </CampoDrawer>
-      <CampoDrawer rotulo="Escopo e entregáveis" obrigatorio>
+      <CampoDrawer rotulo="Escopo e entregáveis" obrigatorio className="col-span-full">
         <Textarea name="escopo" required defaultValue={proposta?.escopo ?? ""} />
       </CampoDrawer>
       <CampoDrawer rotulo="Produto / serviço">
@@ -135,7 +136,6 @@ function Corpo({ proposta, oportunidadeId, onFechar }: { proposta?: Proposta | n
           ))}
         </NativeSelect>
       </CampoDrawer>
-      <div className="grid grid-cols-2 gap-3">
         <CampoDrawer rotulo="Quantidade" obrigatorio>
           <Input name="quantidade" type="number" min="0.001" step="0.001" required value={qtd} onChange={(e) => setQtd(e.target.value)} />
         </CampoDrawer>
@@ -148,8 +148,7 @@ function Corpo({ proposta, oportunidadeId, onFechar }: { proposta?: Proposta | n
         <CampoDrawer rotulo="Mensalidade adicional (R$)">
           <Input name="mensalidade_adicional" type="number" min="0" step="0.01" defaultValue={proposta?.mensalidade_adicional ?? ""} />
         </CampoDrawer>
-      </div>
-      <p className="mt-3 text-sm">
+      <p className="col-span-full text-sm">
         Total calculado: <Dinheiro valor={Number.isFinite(total) ? total.toFixed(2) : null} className="font-bold" />
       </p>
       <CampoDrawer rotulo="Validade" obrigatorio>
@@ -180,9 +179,10 @@ function Corpo({ proposta, oportunidadeId, onFechar }: { proposta?: Proposta | n
           ))}
         </NativeSelect>
       </CampoDrawer>
-      <CampoDrawer rotulo="Justificativa / aprovação de desconto" obrigatorio={Number(desc) > 0} dica="Desconto passa por aprovação interna antes do envio.">
+      <CampoDrawer rotulo="Justificativa / aprovação de desconto" obrigatorio={Number(desc) > 0} dica="Desconto passa por aprovação interna antes do envio." className="col-span-full">
         <Textarea name="justificativa_desconto" defaultValue={proposta?.justificativa_desconto ?? ""} />
       </CampoDrawer>
+      </GradeDrawer>
       <p className="mt-4 text-xs text-muted">Registrar “Aceita” não fecha a oportunidade automaticamente. Use o fechamento para revisar o financeiro.</p>
       <div className="mt-5 flex gap-2">
         <Button type="submit" disabled={salvar.isPending}>

@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/flic/page-header";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
-// abas: Usuários · Perfis de acesso · E-mail (Identidade abre pelo card da Administração; a IA mora no módulo Assistente)
+// abas: Usuários · Equipes · Perfis de acesso · E-mail (Identidade abre pelo card da Administração; a IA mora no módulo Assistente)
 const ABAS = TELAS_EXTRAS.filter((i) => i.grupo === "Configurações" && i.href !== "/configuracoes");
 // telas de configuração fora das abas: cabeçalho próprio com "← Administração"
 const AVULSAS = TELAS_EXTRAS.filter((i) => i.grupo === "Administração" && i.href.startsWith("/configuracoes/"));
@@ -18,7 +18,7 @@ const DESCRICAO_AVULSA: Record<string, string> = {
   "/configuracoes/identidade": "Nome, logo, cores e assinatura padrão de e-mail da organização.",
 };
 // telas que tratam a edição item a item (listas com filtros e diálogos); nas demais o formulário inteiro fica só leitura
-const EDICAO_PROPRIA = ["/configuracoes/usuarios", "/configuracoes/perfis"];
+const EDICAO_PROPRIA = ["/configuracoes/usuarios", "/configuracoes/equipes", "/configuracoes/perfis"];
 
 export default function ConfiguracoesLayout({ children }: { children: React.ReactNode }) {
   const { pode, podeVer } = useAuth();
@@ -48,7 +48,7 @@ export default function ConfiguracoesLayout({ children }: { children: React.Reac
         </>
       ) : (
         <>
-          <PageHeader titulo="Configurações" descricao="Usuários, perfis de acesso e e-mail de envio." icone={Settings} semIA />
+          <PageHeader titulo="Configurações" descricao="Usuários, equipes, perfis de acesso e e-mail de envio." icone={Settings} semIA />
           <nav className="-mx-1 mb-6 flex gap-1 overflow-x-auto border-b px-1">
             {abas.map((a) => {
               const on = pathname.startsWith(a.href);

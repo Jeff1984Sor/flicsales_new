@@ -61,6 +61,8 @@ export interface UsuarioOut {
   perfil_acesso_id: number | null;
   perfil_acesso_nome: string | null;
   perfil_acesso_cor: string | null;
+  /** Equipes de que o usuário participa (Configurações › Equipes). */
+  equipes?: { id: number; nome: string }[];
 }
 
 export interface PerfilAcessoOut {

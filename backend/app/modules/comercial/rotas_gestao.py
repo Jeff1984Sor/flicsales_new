@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 
 from app.core import audit, envio
 from app.core.deps import Ctx
-from app.core.models import Usuario
+from app.core.models import Equipe, EquipeUsuario, Usuario
 from app.core.schemas import EnvioEmailOut
 from app.domain import RegraViolada
 from app.domain import envio as dom_envio
@@ -250,16 +250,26 @@ FORMULA_META = {
 }
 
 
+def _membros_da_equipe(db, equipe_id: int) -> list[int]:
+    return list(db.scalars(select(EquipeUsuario.usuario_id).where(EquipeUsuario.equipe_id == equipe_id)))
+
+
 def _apurar(db, m: Meta) -> Decimal:
+    """Pessoa: os registros dela. Equipe cadastrada: soma dos membros atuais. Equipe só em texto (legado): tudo."""
+    membros = _membros_da_equipe(db, m.equipe_id) if m.responsavel_tipo == "equipe" and m.equipe_id else None
     if m.indicador == "atividades_concluidas":
         q = select(Atividade).where(Atividade.status == "concluida")
         if m.responsavel_tipo == "pessoa" and m.responsavel_id:
             q = q.where(Atividade.responsavel_id == m.responsavel_id)
+        elif membros is not None:
+            q = q.where(Atividade.responsavel_id.in_(membros))
         return Decimal(sum(1 for a in db.scalars(q) if sv.no_periodo(a.concluida_em, m.inicio, m.fim)))
     q = select(Oportunidade).where(Oportunidade.resultado == "ganha", Oportunidade.ganha_em >= m.inicio,
                                    Oportunidade.ganha_em <= m.fim)
     if m.responsavel_tipo == "pessoa" and m.responsavel_id:
         q = q.where(Oportunidade.responsavel_id == m.responsavel_id)
+    elif membros is not None:
+        q = q.where(Oportunidade.responsavel_id.in_(membros))
     if m.funil_id:
         q = q.where(Oportunidade.funil_id == m.funil_id)
     ganhas = list(db.scalars(q))
@@ -273,20 +283,30 @@ def _apurar(db, m: Meta) -> Decimal:
 def _serializar_metas(db, ms: list[Meta]) -> list[MetaOut]:
     users = sv.nomes_usuarios(db, (m.responsavel_id for m in ms))
     funis = sv.nomes_funis(db, (m.funil_id for m in ms))
+    eids = {m.equipe_id for m in ms if m.equipe_id}
+    equipes = dict(db.execute(select(Equipe.id, Equipe.nome).where(Equipe.id.in_(eids))).all()) if eids else {}
     out = []
     for m in ms:
         realizado = _apurar(db, m)
+        formula = f"{FORMULA_META[m.indicador]} ÷ meta"
+        if m.responsavel_tipo == "equipe" and m.equipe_id:
+            formula = f"{FORMULA_META[m.indicador]} pelos membros da equipe ÷ meta"
         out.append(MetaOut.model_validate(m).model_copy(update={
             "responsavel_nome": users.get(m.responsavel_id), "funil_nome": funis.get(m.funil_id),
-            "realizado": realizado, "percentual": apuracao_meta(realizado, m.alvo),
-            "formula": f"{FORMULA_META[m.indicador]} ÷ meta"}))
+            "equipe_nome": equipes.get(m.equipe_id) if m.equipe_id else m.equipe,
+            "realizado": realizado, "percentual": apuracao_meta(realizado, m.alvo), "formula": formula}))
     return out
 
 
-def _validar_meta(db, d: dict) -> None:
+def _validar_meta(db, d: dict, *, equipe_legada: bool = False, equipe_atual: int | None = None) -> None:
     regras.validar_meta(nome=d.get("nome"), responsavel_tipo=d.get("responsavel_tipo") or "pessoa",
                         responsavel_id=d.get("responsavel_id"), equipe=d.get("equipe"), inicio=d.get("inicio"),
-                        fim=d.get("fim"), indicador=d.get("indicador"), alvo=d.get("alvo"))
+                        fim=d.get("fim"), indicador=d.get("indicador"), alvo=d.get("alvo"),
+                        equipe_id=d.get("equipe_id"), equipe_legada=equipe_legada)
+    if d.get("equipe_id") and d["equipe_id"] != equipe_atual:  # equipe nova/trocada precisa estar ativa
+        e = db.get(Equipe, d["equipe_id"])
+        if e is None or not e.ativo:
+            raise RegraViolada("Equipe não encontrada ou inativa. Escolha uma equipe ativa.")
     if d.get("funil_id") and db.get(Funil, d["funil_id"]) is None:
         raise RegraViolada("Funil não encontrado.")
     if d.get("responsavel_id") and db.get(Usuario, d["responsavel_id"]) is None:
@@ -322,8 +342,9 @@ def criar_meta(dados: MetaCriar, ctx: Ctx):
     d = dados.model_dump()
     if d["responsavel_tipo"] == "equipe":
         d["responsavel_id"] = None
+        d["equipe"] = None  # meta nova usa a equipe cadastrada; o texto é só das metas antigas
     else:
-        d["equipe"] = None
+        d["equipe"], d["equipe_id"] = None, None
     _validar_meta(ctx.db, d)
     m = Meta(**d)
     ctx.db.add(m)
@@ -337,13 +358,17 @@ def criar_meta(dados: MetaCriar, ctx: Ctx):
 def atualizar_meta(meta_id: int, dados: MetaAtualizar, ctx: Ctx):
     m = _obter_meta(ctx, meta_id)
     antes = audit.snapshot(m)
-    d = {**{k: getattr(m, k) for k in ("nome", "responsavel_tipo", "responsavel_id", "equipe", "inicio", "fim",
-                                       "indicador", "alvo", "funil_id")}, **dados.model_dump(exclude_unset=True)}
+    d = {**{k: getattr(m, k) for k in ("nome", "responsavel_tipo", "responsavel_id", "equipe", "equipe_id", "inicio",
+                                       "fim", "indicador", "alvo", "funil_id")}, **dados.model_dump(exclude_unset=True)}
+    # texto de equipe só continua valendo na meta antiga que ainda não escolheu uma equipe cadastrada
+    legada = bool(m.equipe and not m.equipe_id) and d.get("equipe") == m.equipe
     if d["responsavel_tipo"] == "equipe":
         d["responsavel_id"] = None
+        if d.get("equipe_id"):
+            d["equipe"] = None
     else:
-        d["equipe"] = None
-    _validar_meta(ctx.db, d)
+        d["equipe"], d["equipe_id"] = None, None
+    _validar_meta(ctx.db, d, equipe_legada=legada, equipe_atual=m.equipe_id)
     for k, v in d.items():
         setattr(m, k, v)
     a, dd = audit.diff(antes, audit.snapshot(m))

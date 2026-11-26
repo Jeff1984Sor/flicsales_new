@@ -9,6 +9,7 @@ from fastapi import APIRouter
 
 from app.core.permissoes import adicionar_regras
 from app.modules.comercial import (
+    rotas_chat,  # chat interno (contrato parte 3, §6); regras de permissão no próprio arquivo
     rotas_gestao,
     rotas_oportunidades,
     rotas_proposta_documento,
@@ -30,3 +31,4 @@ router.include_router(rotas_trabalho.router)
 router.include_router(rotas_gestao.router)
 router.include_router(rotas_proposta_documento.router)
 router.include_router(rotas_whatsapp.router)
+router.include_router(rotas_chat.router)

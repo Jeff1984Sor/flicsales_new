@@ -53,6 +53,9 @@ class Etapa(Base, Timestamped):
     probabilidade: Mapped[int] = mapped_column(Integer, default=0)  # 0–100, parâmetro (não previsão de IA)
     limite_dias: Mapped[int | None] = mapped_column(Integer)
     criterios: Mapped[str | None] = mapped_column(Text)
+    # 0009: objetivo (até 200) e descrição (até 1500, aparece no detalhe da oportunidade)
+    objetivo: Mapped[str | None] = mapped_column(String(200))
+    descricao: Mapped[str | None] = mapped_column(Text)
 
 
 class Oportunidade(Base, Timestamped):
@@ -123,6 +126,8 @@ class Atividade(Base, Timestamped):
     hora_fim: Mapped[time | None] = mapped_column(Time)
     fuso: Mapped[str] = mapped_column(String(40), default="America/Sao_Paulo")
     participantes: Mapped[str | None] = mapped_column(Text)
+    # 0009: pessoas (contatos) participantes escolhidas da lista da oportunidade
+    participantes_ids: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     canal: Mapped[str | None] = mapped_column(String(300))  # link, telefone ou endereço
     objetivo: Mapped[str | None] = mapped_column(Text)
     resultado: Mapped[str | None] = mapped_column(Text)
@@ -212,7 +217,8 @@ class Meta(Base, Timestamped):
     nome: Mapped[str] = mapped_column(String(150))
     responsavel_tipo: Mapped[str] = mapped_column(String(10), default="pessoa")  # pessoa | equipe
     responsavel_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))  # quando pessoa
-    equipe: Mapped[str | None] = mapped_column(String(120))  # quando equipe
+    equipe: Mapped[str | None] = mapped_column(String(120))  # quando equipe (texto legado)
+    equipe_id: Mapped[int | None] = mapped_column(ForeignKey("equipe.id"))  # 0009: equipe cadastrada
     inicio: Mapped[date] = mapped_column(Date)
     fim: Mapped[date] = mapped_column(Date)
     indicador: Mapped[str] = mapped_column(String(30))
@@ -271,3 +277,51 @@ class IndicadorConfig(Base, Timestamped):
     filtro_campo_id: Mapped[int | None] = mapped_column(ForeignKey("campo_custom.id"))
     filtro_valor: Mapped[str | None] = mapped_column(String(200))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
+class OportunidadeContato(Base):
+    """Contatos (pessoas) associados à oportunidade (0009), além do contato principal (`oportunidade.contato_id`)."""
+
+    __tablename__ = "oportunidade_contato"
+
+    oportunidade_id: Mapped[int] = mapped_column(ForeignKey("oportunidade.id"), primary_key=True)
+    pessoa_id: Mapped[int] = mapped_column(ForeignKey("pessoa.id"), primary_key=True, index=True)
+    papel: Mapped[str | None] = mapped_column(String(80))
+    criado_em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora)
+
+
+class ChatConversa(Base, Timestamped):
+    """Chat interno (0009): conversa direta (2 usuários) ou em grupo (nome; pode ser de uma equipe)."""
+
+    __tablename__ = "chat_conversa"
+    __table_args__ = (CheckConstraint("tipo IN ('direta', 'grupo')", name="tipo"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    nome: Mapped[str | None] = mapped_column(String(120))
+    equipe_id: Mapped[int | None] = mapped_column(ForeignKey("equipe.id"))
+    criado_por_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
+    ultima_mensagem_em: Mapped[datetime | None] = mapped_column(UtcDateTime(), index=True)
+
+
+class ChatParticipante(Base):
+    __tablename__ = "chat_participante"
+
+    conversa_id: Mapped[int] = mapped_column(ForeignKey("chat_conversa.id"), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), primary_key=True, index=True)
+    lida_ate_id: Mapped[int | None] = mapped_column(Integer)  # última mensagem lida (para "não lidas")
+    entrou_em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora)
+
+
+class ChatMensagem(Base):
+    """Mensagem do chat interno. Não se exclui; pode vincular um registro (oportunidade, empresa, proposta…)."""
+
+    __tablename__ = "chat_mensagem"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversa_id: Mapped[int] = mapped_column(ForeignKey("chat_conversa.id"), index=True)
+    autor_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
+    texto: Mapped[str] = mapped_column(Text)
+    registro_tipo: Mapped[str | None] = mapped_column(String(30))
+    registro_id: Mapped[int | None] = mapped_column(Integer)
+    criado_em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora, index=True)

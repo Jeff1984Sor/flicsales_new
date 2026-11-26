@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -9,7 +8,6 @@ import { CHAVE, useInvalidarComercial, useOpcoes, useUsuarios } from "@/componen
 import { EtapasDrawer, NovoFunilDrawer } from "@/components/comercial/funil-drawers";
 import { OportunidadeDrawer } from "@/components/comercial/oportunidade-drawer";
 import { OportunidadeForm } from "@/components/comercial/oportunidade-form";
-import { SearchInput } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
 import { Etiqueta } from "@/components/flic/etiqueta";
 import { useAtalhoNovo } from "@/components/flic/eventos";
@@ -41,7 +39,6 @@ function TelaOportunidades() {
   const { data: usuarios } = useUsuarios();
   const [funilEscolhido, setFunilEscolhido] = useState<number | null>(null);
   const [responsavel, setResponsavel] = useState("");
-  const [q, setQ] = useState("");
   const [nova, setNova] = useState(false);
   const [novoFunil, setNovoFunil] = useState(false);
   const [etapasAberto, setEtapasAberto] = useState(false);
@@ -67,8 +64,8 @@ function TelaOportunidades() {
   const funil = funis.find((f) => f.id === funilEscolhido) ?? funis[0] ?? null;
 
   const { data: lista, isPending } = useQuery({
-    queryKey: [CHAVE, "oportunidades", funil?.id, responsavel, q],
-    queryFn: () => api.get<Oportunidade[]>("/comercial/oportunidades", { funil_id: funil?.id, responsavel_id: responsavel, q }),
+    queryKey: [CHAVE, "oportunidades", funil?.id, responsavel],
+    queryFn: () => api.get<Oportunidade[]>("/comercial/oportunidades", { funil_id: funil?.id, responsavel_id: responsavel }),
     enabled: !!funil,
   });
 
@@ -91,12 +88,18 @@ function TelaOportunidades() {
   const ganhas = (lista ?? []).filter((o) => o.resultado === "ganha");
   const perdidas = (lista ?? []).filter((o) => o.resultado === "perdida");
 
-  const colunas = (funil?.etapas ?? []).map((e) => ({
-    id: String(e.id),
-    titulo: e.nome,
-    subtitulo: `${e.probabilidade}% · ${e.limite_dias ? `limite de ${e.limite_dias} dias` : "sem limite"}`,
-    itens: abertas.filter((o) => o.etapa_id === e.id),
-  }));
+  const colunas = (funil?.etapas ?? []).map((e) => {
+    const itens = abertas.filter((o) => o.etapa_id === e.id);
+    // soma em centavos para não acumular erro de ponto flutuante
+    const centavos = itens.reduce((t, o) => t + Math.round(Number(o.valor_unico) * 100), 0);
+    return {
+      id: String(e.id),
+      titulo: e.nome,
+      resumo: <Dinheiro valor={(centavos / 100).toFixed(2)} />,
+      subtitulo: `${e.probabilidade}% · ${e.limite_dias ? `limite de ${e.limite_dias} dias` : "sem limite"}`,
+      itens,
+    };
+  });
 
   return (
     <>
@@ -126,12 +129,10 @@ function TelaOportunidades() {
             </Button>
           </>
         )}
-        <Button variant="outline" render={<Link href="/comercial/gestao" />}>
-          Campos e processo
-        </Button>
         {!usuario?.somente_meus_registros && (
-          <div className="w-[200px]">
-            <NativeSelect aria-label="Responsável" value={responsavel} onChange={(e) => setResponsavel(e.target.value)}>
+          <label className="flex items-center gap-2 text-xs">
+            <span>Responsável</span>
+            <NativeSelect className="w-[200px]" value={responsavel} onChange={(e) => setResponsavel(e.target.value)}>
               <option value="">Todas as pessoas</option>
               {(usuarios ?? []).map((u) => (
                 <option key={u.id} value={u.id}>
@@ -139,16 +140,15 @@ function TelaOportunidades() {
                 </option>
               ))}
             </NativeSelect>
-          </div>
+          </label>
         )}
-        <SearchInput value={q} onChange={setQ} placeholder="Buscar oportunidade ou empresa" className="sm:w-64" />
         <span className="ml-auto text-xs text-muted">Clique em um negócio para explorar · arraste para mudar de etapa</span>
       </div>
 
       {isPending && !!funil ? (
-        <div className="grid gap-3 md:grid-cols-4">
+        <div className="flex gap-3 overflow-hidden">
           {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-[350px] rounded-[9px]" />
+            <Skeleton key={i} className="h-[420px] min-w-[250px] flex-1 rounded-[9px]" />
           ))}
         </div>
       ) : (

@@ -128,6 +128,13 @@ class IdentidadeIn(BaseModel):
 
 
 # ---------- Usuários ----------
+class EquipeOpcao(Schema):
+    """Equipe curta (id, nome): opções de metas/chat/filtros e as equipes de cada usuário."""
+
+    id: int
+    nome: str
+
+
 class UsuarioOut(Schema):
     id: int
     nome: str
@@ -143,6 +150,7 @@ class UsuarioOut(Schema):
     perfil_acesso_id: int | None = None
     perfil_acesso_nome: str | None = None
     perfil_acesso_cor: str | None = None
+    equipes: list[EquipeOpcao] = []  # 0009: equipes de que o usuário é membro
 
 
 class UsuarioIn(BaseModel):
@@ -181,6 +189,44 @@ class UsuarioPatch(BaseModel):
 
 class DefinirSenhaIn(BaseModel):
     senha: str = Field(max_length=256)
+
+
+# ---------- Equipes (0009) ----------
+class MembroEquipe(Schema):
+    id: int
+    nome: str
+    email: str
+
+
+class EquipeOut(Schema):
+    id: int
+    nome: str
+    descricao: str | None = None
+    lider_id: int | None = None
+    lider_nome: str | None = None
+    ativo: bool
+    membros: list[MembroEquipe] = []
+    total_membros: int = 0
+
+
+class EquipeIn(BaseModel):
+    """Criar equipe. Nome único (sem diferenciar maiúsculas/acentos); o líder entra como membro."""
+
+    nome: str = Field(min_length=1, max_length=120)
+    descricao: str | None = Field(default=None, max_length=1000)
+    lider_id: int | None = None
+    ativo: bool = True
+    membros_ids: list[int] = Field(default_factory=list, max_length=500)
+
+
+class EquipePatch(BaseModel):
+    """Alterar equipe: grava só o que vier. `membros_ids` substitui a lista inteira."""
+
+    nome: str | None = Field(default=None, min_length=1, max_length=120)
+    descricao: str | None = Field(default=None, max_length=1000)
+    lider_id: int | None = None
+    ativo: bool | None = None
+    membros_ids: list[int] | None = Field(default=None, max_length=500)
 
 
 # ---------- Perfis de acesso ----------

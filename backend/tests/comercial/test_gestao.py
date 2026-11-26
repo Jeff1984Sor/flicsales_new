@@ -102,8 +102,13 @@ def test_meta_apuracao(client, gestor, demo):
     assert m["realizado"] == "24000.00" and m["percentual"] == "50.0" and "÷ meta" in m["formula"]
 
 
-def test_meta_validacoes(client, gestor):
-    base = {"nome": "Meta", "responsavel_tipo": "equipe", "equipe": "Comercial", "indicador": "vendas_ganhas",
+def test_meta_validacoes(client, gestor, demo):
+    from app.core.models import Equipe
+
+    equipe = Equipe(nome="Comercial", ativo=True)
+    demo.add(equipe)
+    demo.commit()
+    base = {"nome": "Meta", "responsavel_tipo": "equipe", "equipe_id": equipe.id, "indicador": "vendas_ganhas",
             "alvo": "5", "inicio": hoje().isoformat(), "fim": (hoje() - timedelta(days=1)).isoformat()}
     r = client.post(f"{API}/metas", headers=gestor, json=base)
     assert r.status_code == 400 and r.json()["detail"] == "A data final deve ser igual ou posterior ao início"

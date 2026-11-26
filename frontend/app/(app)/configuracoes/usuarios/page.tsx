@@ -120,6 +120,24 @@ function UsuarioDialog({ usuario, open, onOpenChange, editar }: { usuario: Usuar
         <Field label="Perfil de acesso" obrigatorio>
           <PerfilAcessoSelect value={f.perfil_acesso_id} onChange={(v) => set("perfil_acesso_id", v)} disabled={!editar} />
         </Field>
+        {usuario && (
+          <Field label="Equipes" dica="Quem faz parte de cada equipe é definido na aba Equipes.">
+            <p className="flex flex-wrap items-center gap-1.5 text-sm">
+              {(usuario.equipes ?? []).length > 0 ? (
+                (usuario.equipes ?? []).map((e) => (
+                  <Pill key={e.id} tom="neutral">
+                    {e.nome}
+                  </Pill>
+                ))
+              ) : (
+                <span className="text-muted-foreground">Sem equipe</span>
+              )}
+              <Link href="/configuracoes/equipes" className="ml-1 text-xs text-info-ink hover:underline">
+                Gerenciar equipes
+              </Link>
+            </p>
+          </Field>
+        )}
         <SwitchRow titulo="Pode entrar no sistema" descricao="Desligado = pessoa sem login (aparece como responsável, mas não entra no sistema).">
           <Switch checked={f.acesso_sistema} onCheckedChange={(v) => set("acesso_sistema", v)} />
         </SwitchRow>
@@ -322,6 +340,11 @@ export default function UsuariosPage() {
                     <td className="hidden max-w-56 truncate px-3 py-3 text-muted-foreground lg:table-cell">{u.email}</td>
                     <td className="px-3 py-3">
                       {!u.acesso_sistema ? <Pill tom="neutral">Sem acesso</Pill> : <PerfilBadge nome={u.perfil_acesso_nome} cor={u.perfil_acesso_cor} />}
+                      {(u.equipes ?? []).length > 0 && (
+                        <p className="mt-1 max-w-56 truncate text-xs text-muted-foreground" title="Equipes">
+                          {(u.equipes ?? []).map((e) => e.nome).join(", ")}
+                        </p>
+                      )}
                     </td>
                     <td className="hidden px-3 py-3 text-muted-foreground md:table-cell">
                       {!u.acesso_sistema ? "—" : u.online ? <span className="text-success-ink">agora</span> : relativo(u.ultimo_acesso)}

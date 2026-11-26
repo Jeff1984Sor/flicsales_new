@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * ModelosProposta — Gestão comercial › "Modelos de proposta": lista + drawer (nome, padrão, validade em dias,
+ * ModelosProposta — Propostas › "Modelos de proposta": lista + drawer (nome, padrão, validade em dias,
  * condição padrão, introdução, termos, rodapé). As variáveis são clicáveis e entram no texto onde está o cursor.
  *
  * Backend: `GET /comercial/modelos-proposta?incluir_inativos=true`, `POST`, `PATCH /{id}` (`comercial.recursos.*`).

@@ -18,6 +18,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { SeloNaoLidas } from "@/components/chat/selo-nao-lidas";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -95,25 +96,46 @@ function ThemeToggle() {
   );
 }
 
-function AbasModulo({ modulos, atual }: { modulos: Modulo[]; atual: ModuloId }) {
-  const router = useRouter();
+/** Destino da aba do módulo: a última tela visitada (lida só no cliente, depois de montar); antes disso, o início. */
+function useDestinoModulo(m: Modulo, telaAtual?: string) {
+  const guardada = useSyncExternalStore(
+    nada,
+    () => lerUltima(m.id) ?? m.inicio,
+    () => m.inicio,
+  );
+  // no módulo aberto, a última tela é a atual (o localStorage só é gravado depois da renderização)
+  return telaAtual ?? guardada;
+}
+
+function AbaModulo({ modulo: m, atual, telaAtual }: { modulo: Modulo; atual: boolean; telaAtual?: string }) {
+  const destino = useDestinoModulo(m, atual ? telaAtual : undefined);
+  return (
+    <Link
+      href={destino}
+      aria-current={atual ? "page" : undefined}
+      className={cn("rounded-[7px] px-3.5 py-2.5 transition", atual ? "bg-tint font-bold text-primary" : "text-muted hover:text-ink")}
+    >
+      {m.nome}
+    </Link>
+  );
+}
+
+function AbasModulo({ modulos, atual, telaAtual }: { modulos: Modulo[]; atual: ModuloId; telaAtual?: string }) {
   return (
     <nav aria-label="Módulos" className="order-3 flex w-full gap-2 md:order-none md:w-auto">
       {modulos.map((m) => (
-        <button
-          key={m.id}
-          type="button"
-          aria-current={m.id === atual ? "page" : undefined}
-          onClick={() => router.push(lerUltima(m.id) ?? m.inicio)}
-          className={cn(
-            "rounded-[7px] px-3.5 py-2.5 transition",
-            m.id === atual ? "bg-tint font-bold text-primary" : "text-muted hover:text-ink",
-          )}
-        >
-          {m.nome}
-        </button>
+        <AbaModulo key={m.id} modulo={m} atual={m.id === atual} telaAtual={telaAtual} />
       ))}
     </nav>
+  );
+}
+
+function LogoInicio({ modulo, telaAtual }: { modulo: Modulo; telaAtual?: string }) {
+  const destino = useDestinoModulo(modulo, telaAtual);
+  return (
+    <Link href={destino} className="shrink-0 md:w-[185px]" aria-label="FlicSales OS — início do módulo">
+      <FlicLogo className="text-[22px] md:text-[25px]" />
+    </Link>
   );
 }
 
@@ -234,6 +256,7 @@ function ItemLateral({ item }: { item: NavItem }) {
       <Icone className={cn("mr-2.5 hidden size-[15px] shrink-0 md:inline", on ? "text-accent" : "text-sidebar-foreground")} aria-hidden />
       <span className="truncate">{item.label}</span>
       {item.planejado && <span className="ml-auto rounded bg-white/10 px-1.5 py-0.5 text-[9px] uppercase">em breve</span>}
+      {item.selo === "chat" && <SeloNaoLidas />}
     </>
   );
   if (item.planejado) return <span className={classe}>{conteudo}</span>;
@@ -299,6 +322,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const modulo = moduloPorId(moduloId);
   const rota = itemDaRota(pathname);
   const bloqueada = !!rota?.recurso && !podeVer(rota.recurso);
+  const telaDoModulo = rota && rota.modulo === moduloId ? pathname : undefined;
 
   // a aba de módulo lembra a última tela de cada módulo
   useEffect(() => {
@@ -347,10 +371,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       <FaixaAmbiente />
       <header className="sticky top-(--faixa) z-30 flex h-auto flex-wrap items-center gap-2.5 border-b border-line bg-surface p-3 md:h-(--tb) md:flex-nowrap md:gap-[30px] md:px-7 md:py-0 no-print">
-        <Link href={lerUltima(moduloId) ?? modulo.inicio} className="shrink-0 md:w-[185px]" aria-label="FlicSales OS — início do módulo">
-          <FlicLogo className="text-[22px] md:text-[25px]" />
-        </Link>
-        <AbasModulo modulos={modulosVisiveis} atual={moduloId} />
+        <LogoInicio modulo={modulo} telaAtual={telaDoModulo} />
+        <AbasModulo modulos={modulosVisiveis} atual={moduloId} telaAtual={telaDoModulo} />
         <BuscaGlobal />
         <button
           type="button"

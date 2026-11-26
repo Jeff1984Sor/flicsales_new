@@ -7,8 +7,9 @@
  *  - `id: number | null`      oportunidade aberta (null = fechado)
  *  - `onFechar: () => void`
  *
- * Etapa (inclui Ganha → "Revisar fechamento" e Perdida → motivo), Contexto da negociação com fonte e limite,
- * Analisar registro (IA unificada, escopo "Este registro"), Histórico compartilhado, nota, recebíveis de origem.
+ * Etapa (inclui Ganha → "Revisar fechamento" e Perdida → motivo) com objetivo e descrição da etapa atual, Contexto da
+ * negociação com fonte e limite, Analisar registro (IA unificada, escopo "Este registro"), Contatos, Histórico
+ * compartilhado, nota, recebíveis de origem. Abre na largura "metade" (2 colunas quando cabe).
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -30,6 +31,7 @@ import { useAuth } from "@/lib/auth";
 import { data, dataHora } from "@/lib/format";
 import type { Evento, Oportunidade, OportunidadeDetalhe, Proposta } from "@/lib/tipos-comercial";
 
+import { ContatosOportunidade } from "./contatos-oportunidade";
 import { CHAVE, useInvalidarComercial, useOpcoes } from "./dados";
 import { GanhoDrawer, PerdaDrawer } from "./ganho-perda";
 import { GerarPropostaDrawer } from "./gerar-proposta";
@@ -109,7 +111,7 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
 
   return (
     <>
-      <Drawer aberto={id != null} onFechar={onFechar} rotulo={rotulo} titulo={o?.titulo} descricao={o ? `${o.empresa_nome ?? "Empresa a definir"} · ${o.responsavel_nome ?? ""}` : undefined}>
+      <Drawer aberto={id != null} onFechar={onFechar} largura="metade" rotulo={rotulo} titulo={o?.titulo} descricao={o ? `${o.empresa_nome ?? "Empresa a definir"} · ${o.responsavel_nome ?? ""}` : undefined}>
         {isPending || !o ? (
           <div className="space-y-3">
             <Skeleton className="h-20 w-full" />
@@ -138,6 +140,17 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
               <p className="mt-2 text-xs text-amber-ink">
                 Há {o.dias_na_etapa} dias nesta etapa, além do limite configurado.
               </p>
+            )}
+            {o.resultado === "aberta" && (o.etapa_objetivo || o.etapa_descricao) && (
+              <div className="mt-3 rounded-[8px] border border-line bg-subtle p-3 text-sm">
+                {o.etapa_objetivo && (
+                  <p>
+                    <span className="eyebrow mr-2">Objetivo da etapa</span>
+                    {o.etapa_objetivo}
+                  </p>
+                )}
+                {o.etapa_descricao && <p className="mt-1.5 whitespace-pre-line text-muted">{o.etapa_descricao}</p>}
+              </div>
             )}
 
             <div className="mt-5 rounded-[8px] border border-electric/20 bg-electric/5 p-4">
@@ -211,7 +224,8 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
               </section>
             )}
 
-            <section className="card-surface mt-6 p-4">
+            <div className="mt-6 grid items-start gap-4 lg:grid-cols-2">
+            <section className="card-surface p-4">
               <h3 className="text-sm font-bold">Gestão da oportunidade</h3>
               <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                 <dt className="text-muted">Funil</dt>
@@ -240,6 +254,8 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
                 </Button>
               )}
             </section>
+            <ContatosOportunidade oportunidadeId={o.id} empresaId={o.empresa_id} editar={editar} />
+            </div>
 
             <h3 className="mt-6 text-sm font-bold">Histórico compartilhado</h3>
             <ul className="mt-2 space-y-2 text-sm">

@@ -25,7 +25,6 @@ import {
   ChartNoAxesCombined,
   CircleDollarSign,
   ClipboardList,
-  Compass,
   Contact,
   Database,
   FileText,
@@ -54,6 +53,7 @@ import {
   Target,
   Truck,
   Users,
+  UsersRound,
   Wallet,
   Workflow,
   type LucideIcon,
@@ -71,6 +71,8 @@ export interface NavItem {
   planejado?: boolean;
   /** Ativo só na rota exata. */
   exato?: boolean;
+  /** Selo dinâmico ao lado do rótulo ("chat" = mensagens não lidas do Chat interno). */
+  selo?: "chat";
 }
 
 export interface NavGrupo {
@@ -99,7 +101,7 @@ export const MODULOS: Modulo[] = [
           { label: "Hoje", href: "/comercial", icone: Sun, recurso: "comercial.oportunidades", exato: true },
           { label: "Oportunidades", href: "/comercial/oportunidades", icone: Kanban, recurso: "comercial.oportunidades" },
           { label: "Atividades", href: "/comercial/atividades", icone: CalendarCheck, recurso: "comercial.atividades" },
-          { label: "Comunicações", href: "/comercial/comunicacoes", icone: MessagesSquare, recurso: "comercial.comunicacoes" },
+          { label: "Chat interno", href: "/comercial/comunicacoes", icone: MessagesSquare, recurso: "comercial.comunicacoes", selo: "chat" },
         ],
       },
       {
@@ -118,8 +120,7 @@ export const MODULOS: Modulo[] = [
           { label: "Pessoas e contatos", href: "/comercial/pessoas", icone: Contact, recurso: "nucleo.cadastros" },
           { label: "Produtos e serviços", href: "/comercial/produtos", icone: Boxes, recurso: "nucleo.cadastros" },
           { label: "Playbooks", href: "/comercial/playbooks", icone: BookOpenCheck, recurso: "comercial.recursos" },
-          { label: "Modelos de comunicação", href: "/comercial/modelos", icone: Mail, recurso: "comercial.recursos" },
-          { label: "Gestão comercial", href: "/comercial/gestao", icone: Compass, recurso: "comercial.recursos" },
+          { label: "Modelos de e-mail", href: "/comercial/modelos", icone: Mail, recurso: "comercial.recursos" },
         ],
       },
     ],
@@ -210,6 +211,7 @@ export const MODULOS: Modulo[] = [
 export const TELAS_EXTRAS: (NavItem & { modulo: ModuloId; grupo: string })[] = [
   { label: "Arquitetura e escopo", href: "/nucleo/arquitetura", icone: Network, modulo: "nucleo", grupo: "Plataforma" },
   { label: "Usuários", href: "/configuracoes/usuarios", icone: Users, recurso: "nucleo.administracao", modulo: "nucleo", grupo: "Configurações" },
+  { label: "Equipes", href: "/configuracoes/equipes", icone: UsersRound, recurso: "configuracoes", modulo: "nucleo", grupo: "Configurações" },
   { label: "Perfis de acesso", href: "/configuracoes/perfis", icone: ShieldCheck, recurso: "nucleo.administracao", modulo: "nucleo", grupo: "Configurações" },
   // Identidade e Governança abrem pelos cards da Administração (fora das abas de Configurações)
   { label: "Identidade", href: "/configuracoes/identidade", icone: Palette, recurso: "configuracoes", modulo: "nucleo", grupo: "Administração" },

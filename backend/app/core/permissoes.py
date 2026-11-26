@@ -140,6 +140,8 @@ _REGRAS: list[tuple[str, str, str | None]] = [
     ("GET", r"/config/identidade$", LIVRE),
     ("GET", r"/config/identidade/assinatura-imagem$", LIVRE),  # imagem da assinatura padrão (prévia nas telas)
     ("GET", r"/config/usuarios/opcoes$", LIVRE),  # lista curta (id, nome) para escolher responsável
+    ("GET", r"/config/equipes/opcoes$", LIVRE),  # equipes ativas (id, nome) para metas, chat e filtros
+    ("*", r"/config/equipes", "configuracoes.*e"),
     ("*", r"/config/identidade", "configuracoes.*e"),
     ("*", r"/config/(email|ia)", "configuracoes.*e"),
     ("*", r"/config/perfis", "nucleo.administracao.*e"),

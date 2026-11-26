@@ -12,7 +12,7 @@ from app.core import auth_service as svc
 from app.core import email as mail
 from app.core.db import agora
 from app.core.deps import Ctx
-from app.core.models import ConfigEmail, ConfigIA, Identidade, PerfilAcesso, Usuario
+from app.core.models import ConfigEmail, ConfigIA, Equipe, EquipeUsuario, Identidade, PerfilAcesso, Usuario
 from app.core.permissoes import CATALOGO, ROTULO_ACAO, normalizar
 from app.core.routes.auth import foto_url
 from app.core.routes.public import NOME_PADRAO, logo_url
@@ -22,8 +22,13 @@ from app.core.schemas import (
     ConfigIAIn,
     ConfigIAOut,
     DefinirSenhaIn,
+    EquipeIn,
+    EquipeOpcao,
+    EquipeOut,
+    EquipePatch,
     IdentidadeIn,
     IdentidadeOut,
+    MembroEquipe,
     Mensagem,
     PerfilAcessoIn,
     PerfilAcessoOut,
@@ -33,6 +38,9 @@ from app.core.schemas import (
     UsuarioPatch,
 )
 from app.core.security import hash_senha, validar_politica_senha
+from app.domain import RegraViolada
+from app.domain import equipe as dom_equipe
+from app.domain.cadastro import chave_de_nome
 
 router = APIRouter(prefix="/config", tags=["configurações"])
 
@@ -129,7 +137,20 @@ def ver_assinatura_imagem_identidade(ctx: Ctx):
 
 
 # ---------------------------------------------------------------- usuários
-def _usuario_out(u: Usuario) -> UsuarioOut:
+def _equipes_por_usuario(ctx, ids: list[int]) -> dict[int, list[EquipeOpcao]]:
+    """Equipes de cada usuário (como estão cadastradas), em lote."""
+    if not ids:
+        return {}
+    linhas = ctx.db.execute(select(EquipeUsuario.usuario_id, Equipe.id, Equipe.nome)
+                            .join(Equipe, Equipe.id == EquipeUsuario.equipe_id)
+                            .where(EquipeUsuario.usuario_id.in_(ids)).order_by(Equipe.nome)).all()
+    out: dict[int, list[EquipeOpcao]] = {}
+    for uid, eid, nome in linhas:
+        out.setdefault(uid, []).append(EquipeOpcao(id=eid, nome=nome))
+    return out
+
+
+def _usuario_out(u: Usuario, equipes: list[EquipeOpcao] | None = None) -> UsuarioOut:
     now = agora()
     online = bool(u.ultima_atividade and now - u.ultima_atividade < timedelta(minutes=5))
     return UsuarioOut(
@@ -137,12 +158,18 @@ def _usuario_out(u: Usuario) -> UsuarioOut:
         acesso_sistema=u.acesso_sistema, convite_pendente=u.convite_pendente and u.acesso_sistema,
         ultimo_acesso=u.ultimo_acesso, online=online, perfil_acesso_id=u.perfil_acesso_id,
         perfil_acesso_nome=u.perfil_acesso.nome if u.perfil_acesso else None,
-        perfil_acesso_cor=u.perfil_acesso.cor if u.perfil_acesso else None)
+        perfil_acesso_cor=u.perfil_acesso.cor if u.perfil_acesso else None, equipes=equipes or [])
+
+
+def _usuario_completo(ctx, u: Usuario) -> UsuarioOut:
+    return _usuario_out(u, _equipes_por_usuario(ctx, [u.id]).get(u.id))
 
 
 @router.get("/usuarios", response_model=list[UsuarioOut])
 def listar_usuarios(ctx: Ctx):
-    return [_usuario_out(u) for u in ctx.db.scalars(select(Usuario).order_by(Usuario.nome))]
+    usuarios = list(ctx.db.scalars(select(Usuario).order_by(Usuario.nome)))
+    equipes = _equipes_por_usuario(ctx, [u.id for u in usuarios])
+    return [_usuario_out(u, equipes.get(u.id)) for u in usuarios]
 
 
 @router.get("/usuarios/opcoes", response_model=list[UsuarioOpcao])
@@ -197,7 +224,7 @@ def criar_usuario(dados: UsuarioIn, ctx: Ctx):
         svc.enviar_link_email(ctx.db, u, convite=True)
     ctx.auditar("usuario.criar", "usuario", u.id, descricao=f"{u.nome} ({perfil.nome})", depois=audit.snapshot(u))
     ctx.db.commit()
-    return _usuario_out(u)
+    return _usuario_completo(ctx, u)
 
 
 @router.patch("/usuarios/{uid}", response_model=UsuarioOut)
@@ -227,7 +254,7 @@ def alterar_usuario(uid: int, dados: UsuarioPatch, ctx: Ctx):
     a, d = audit.diff(antes, audit.snapshot(u))
     ctx.auditar("usuario.alterar", "usuario", u.id, descricao=u.nome, antes=a, depois=d)
     ctx.db.commit()
-    return _usuario_out(u)
+    return _usuario_completo(ctx, u)
 
 
 @router.delete("/usuarios/{uid}", response_model=Mensagem)
@@ -266,6 +293,118 @@ def definir_senha(uid: int, dados: DefinirSenhaIn, ctx: Ctx):
                       descricao=f"Senha de {u.nome} definida por {ctx.usuario.nome}")
     ctx.db.commit()
     return Mensagem(mensagem=f"Senha de {u.nome} definida.")
+
+
+# ---------------------------------------------------------------- equipes (0009)
+def _membros_ids(ctx, equipe_id: int) -> list[int]:
+    return list(ctx.db.scalars(select(EquipeUsuario.usuario_id).where(EquipeUsuario.equipe_id == equipe_id)
+                               .order_by(EquipeUsuario.usuario_id)))
+
+
+def _equipes_out(ctx, equipes: list[Equipe]) -> list[EquipeOut]:
+    ids = [e.id for e in equipes]
+    vinculos = ctx.db.execute(select(EquipeUsuario.equipe_id, Usuario.id, Usuario.nome, Usuario.email)
+                              .join(Usuario, Usuario.id == EquipeUsuario.usuario_id)
+                              .where(EquipeUsuario.equipe_id.in_(ids)).order_by(Usuario.nome)).all() if ids else []
+    membros: dict[int, list[MembroEquipe]] = {}
+    for eid, uid, nome, email in vinculos:
+        membros.setdefault(eid, []).append(MembroEquipe(id=uid, nome=nome, email=email))
+    lideres = {e.lider_id for e in equipes if e.lider_id}
+    nomes = dict(ctx.db.execute(select(Usuario.id, Usuario.nome).where(Usuario.id.in_(lideres))).all()) if lideres else {}
+    return [EquipeOut(id=e.id, nome=e.nome, descricao=e.descricao, lider_id=e.lider_id, lider_nome=nomes.get(e.lider_id),
+                      ativo=e.ativo, membros=membros.get(e.id, []), total_membros=len(membros.get(e.id, [])))
+            for e in equipes]
+
+
+def _equipe(ctx, eid: int) -> Equipe:
+    e = ctx.db.get(Equipe, eid)
+    if not e:
+        raise HTTPException(404, "Equipe não encontrada.")
+    return e
+
+
+def _foto_equipe(ctx, e: Equipe) -> dict:
+    """Snapshot para a auditoria, com os membros."""
+    return {**audit.snapshot(e), "membros_ids": _membros_ids(ctx, e.id)}
+
+
+def _salvar_equipe(ctx, e: Equipe, dados: dict) -> None:
+    """Aplica só o que veio (nome, descricao, lider_id, ativo, membros_ids). O líder entra como membro."""
+    if "nome" in dados:
+        outras = {chave_de_nome(n) for n in ctx.db.scalars(select(Equipe.nome).where(Equipe.id != (e.id or 0)))}
+        e.nome = dom_equipe.validar_nome_equipe(dados["nome"], outras)
+    if "descricao" in dados:
+        e.descricao = dom_equipe.validar_descricao_equipe(dados["descricao"])
+    if dados.get("ativo") is not None:
+        e.ativo = dados["ativo"]
+    if "lider_id" in dados:
+        e.lider_id = dados["lider_id"]
+    if dados.get("membros_ids") is not None or "lider_id" in dados:
+        atuais = _membros_ids(ctx, e.id) if e.id else []
+        enviados = dados["membros_ids"] if dados.get("membros_ids") is not None else atuais
+        candidatos = set(enviados) | ({e.lider_id} if e.lider_id else set())
+        ativos = set(ctx.db.scalars(select(Usuario.id).where(Usuario.id.in_(candidatos), Usuario.ativo.is_(True)))
+                     ) if candidatos else set()
+        # membros que já estavam e foram desativados depois não travam a edição da equipe
+        ativos |= set(atuais) & set(enviados) - ({e.lider_id} if e.lider_id else set())
+        membros = dom_equipe.montar_membros(membros_ids=enviados, lider_id=e.lider_id, usuarios_ativos=ativos)
+        if e.id is None:
+            ctx.db.add(e)
+        ctx.db.flush()
+        for uid in set(atuais) - set(membros):
+            ctx.db.delete(ctx.db.get(EquipeUsuario, (e.id, uid)))
+        for uid in membros:
+            if uid not in atuais:
+                ctx.db.add(EquipeUsuario(equipe_id=e.id, usuario_id=uid))
+    if e.id is None:
+        ctx.db.add(e)
+    ctx.db.flush()
+
+
+@router.get("/equipes", response_model=list[EquipeOut])
+def listar_equipes(ctx: Ctx, incluir_inativas: bool = False):
+    q = select(Equipe).order_by(Equipe.nome)
+    if not incluir_inativas:
+        q = q.where(Equipe.ativo.is_(True))
+    return _equipes_out(ctx, list(ctx.db.scalars(q)))
+
+
+@router.get("/equipes/opcoes", response_model=list[EquipeOpcao])
+def opcoes_equipes(ctx: Ctx):
+    """Equipes ativas (id, nome) para metas, chat e filtros. Livre para qualquer logado."""
+    return [EquipeOpcao(id=i, nome=n) for i, n in ctx.db.execute(
+        select(Equipe.id, Equipe.nome).where(Equipe.ativo.is_(True)).order_by(Equipe.nome))]
+
+
+@router.get("/equipes/{eid}", response_model=EquipeOut)
+def ver_equipe(eid: int, ctx: Ctx):
+    return _equipes_out(ctx, [_equipe(ctx, eid)])[0]
+
+
+@router.post("/equipes", response_model=EquipeOut, status_code=201)
+def criar_equipe(dados: EquipeIn, ctx: Ctx):
+    """Cria a equipe (nome único; líder ativo e membro). Não se exclui: inative com `ativo=false`."""
+    e = Equipe(ativo=dados.ativo)
+    _salvar_equipe(ctx, e, dados.model_dump())
+    ctx.auditar("equipe.criar", "equipe", e.id, descricao=e.nome, depois=_foto_equipe(ctx, e))
+    ctx.db.commit()
+    return _equipes_out(ctx, [e])[0]
+
+
+@router.patch("/equipes/{eid}", response_model=EquipeOut)
+def alterar_equipe(eid: int, dados: EquipePatch, ctx: Ctx):
+    """Grava só o que veio; `membros_ids` substitui a lista. Auditoria com antes → depois (inclui membros)."""
+    e = _equipe(ctx, eid)
+    antes = _foto_equipe(ctx, e)
+    m = dados.model_dump(exclude_unset=True)
+    if "nome" in m and m["nome"] is None:
+        raise RegraViolada("Informe o nome da equipe.")
+    _salvar_equipe(ctx, e, m)
+    a, d = audit.diff(antes, _foto_equipe(ctx, e))
+    if a or d:
+        ctx.auditar("equipe.alterar", "equipe", e.id, descricao=e.nome, antes=a, depois=d)
+    ctx.db.commit()
+    return _equipes_out(ctx, [e])[0]
 
 
 # ---------------------------------------------------------------- perfis de acesso

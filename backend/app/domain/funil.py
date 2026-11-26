@@ -77,3 +77,40 @@ def validar_valores(valor_unico, valor_recorrente_mensal) -> tuple[Decimal, Deci
     if u < 0 or m < 0:
         raise RegraViolada("Valores da oportunidade não podem ser negativos.")
     return u, m
+
+
+# ------------------------------------------------------------------------------------------------ textos da etapa
+LIMITE_OBJETIVO_ETAPA = 200
+LIMITE_DESCRICAO_ETAPA = 1500
+CAMPOS_TEXTO_ETAPA = {"objetivo": LIMITE_OBJETIVO_ETAPA, "descricao": LIMITE_DESCRICAO_ETAPA}
+
+
+def validar_texto_etapa(campo: str, texto: str | None) -> str | None:
+    """Objetivo (até 200) e descrição (até 1500) da etapa; vazio → None. Acima do limite é recusado."""
+    if campo not in CAMPOS_TEXTO_ETAPA:
+        raise RegraViolada("Campo da etapa desconhecido: use objetivo ou descrição.")
+    limpo = (texto or "").strip()
+    limite = CAMPOS_TEXTO_ETAPA[campo]
+    if len(limpo) > limite:
+        nome = "O objetivo" if campo == "objetivo" else "A descrição"
+        raise RegraViolada(f"{nome} da etapa tem no máximo {limite} caracteres (hoje tem {len(limpo)}). Resuma o texto.")
+    return limpo or None
+
+
+def cortar_no_limite(texto: str, limite: int) -> str:
+    """Texto (da IA) cabendo no limite (sem espaços nas pontas); se passar, corta e termina com reticências."""
+    limpo = (texto or "").strip()
+    if len(limpo) <= limite:
+        return limpo
+    corte = limpo[: limite - 1].rstrip()
+    espaco = corte.rfind(" ")
+    if espaco > limite * 0.6:  # evita cortar no meio da palavra quando há espaço razoavelmente perto
+        corte = corte[:espaco].rstrip()
+    return corte.rstrip(" ,;:.-") + "…"
+
+
+def texto_da_ia(resposta: object, campo: str) -> str | None:
+    """Extrai o texto da resposta JSON da IA ({"texto": "..."}) já no limite do campo. Fora do formato → None."""
+    if not isinstance(resposta, dict) or not isinstance(resposta.get("texto"), str) or not resposta["texto"].strip():
+        return None
+    return cortar_no_limite(resposta["texto"], CAMPOS_TEXTO_ETAPA[campo])

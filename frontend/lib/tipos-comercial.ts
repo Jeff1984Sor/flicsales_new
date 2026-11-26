@@ -11,6 +11,38 @@ export interface Etapa {
   probabilidade: number;
   limite_dias: number | null;
   criterios: string | null;
+  /** Objetivo da etapa (até 200). */
+  objetivo?: string | null;
+  /** Descrição da etapa (até 1500), visível no detalhe da negociação. */
+  descricao?: string | null;
+}
+
+/** Etapa enviada ao criar funil (POST /comercial/funis) ou configurar etapas (PUT /funis/{id}/etapas). */
+export interface EtapaEntrada {
+  id?: number | null;
+  nome: string;
+  probabilidade: number;
+  limite_dias: number | null;
+  objetivo: string | null;
+  descricao: string | null;
+  criterios: string | null;
+}
+
+export const LIMITE_OBJETIVO_ETAPA = 200;
+export const LIMITE_DESCRICAO_ETAPA = 1500;
+
+/** POST /comercial/funis/etapas/escrever */
+export interface EscreverEtapaIn {
+  campo: "objetivo" | "descricao";
+  funil_nome?: string | null;
+  etapa_nome: string;
+  etapas_do_funil?: string[];
+  texto_atual?: string | null;
+}
+
+export interface EscreverEtapaOut {
+  texto: string;
+  origem: "ia";
 }
 
 export interface Funil {
@@ -58,6 +90,28 @@ export interface Oportunidade {
   interesse: string | null;
   campos_custom: Record<string, unknown>;
   criado_em: string;
+  /** Objetivo e descrição da etapa atual (configurados no funil). */
+  etapa_objetivo?: string | null;
+  etapa_descricao?: string | null;
+}
+
+/** GET /comercial/oportunidades/{id}/contatos */
+export interface ContatoOportunidade {
+  pessoa_id: number;
+  nome: string;
+  email: string | null;
+  telefone: string | null;
+  cargo: string | null;
+  papel: string | null;
+  principal: boolean;
+  opt_out: boolean;
+}
+
+/** POST /comercial/oportunidades/{id}/contatos — associa uma pessoa existente OU cadastra uma nova. */
+export interface ContatoOportunidadeIn {
+  pessoa_id?: number | null;
+  papel?: string | null;
+  nova_pessoa?: { nome: string; email: string | null; telefone: string | null; cargo: string | null } | null;
 }
 
 export interface Recebivel {
@@ -177,6 +231,9 @@ export interface Atividade {
   hora_fim: string | null;
   fuso: string;
   participantes: string | null;
+  /** Pessoas (contatos da oportunidade) participantes. */
+  participantes_ids?: number[];
+  participantes_detalhe?: { id: number; nome: string; email: string | null }[];
   canal: string | null;
   objetivo: string | null;
   resultado: string | null;
@@ -185,6 +242,29 @@ export interface Atividade {
   origem: "manual" | "ia" | "automacao";
   atrasada: boolean;
 }
+
+/** Fusos do Brasil aceitos nas atividades (espelha `FUSOS_BRASIL` do backend; GET /comercial/atividades/fusos). */
+export interface FusoOpcao {
+  valor: string;
+  rotulo: string;
+}
+
+export const FUSOS_BRASIL: FusoOpcao[] = [
+  { valor: "America/Noronha", rotulo: "Fernando de Noronha (UTC−2)" },
+  { valor: "America/Sao_Paulo", rotulo: "Brasília (UTC−3)" },
+  { valor: "America/Bahia", rotulo: "Bahia (UTC−3)" },
+  { valor: "America/Fortaleza", rotulo: "Nordeste (UTC−3)" },
+  { valor: "America/Recife", rotulo: "Pernambuco (UTC−3)" },
+  { valor: "America/Belem", rotulo: "Pará (UTC−3)" },
+  { valor: "America/Araguaina", rotulo: "Tocantins (UTC−3)" },
+  { valor: "America/Maceio", rotulo: "Alagoas e Sergipe (UTC−3)" },
+  { valor: "America/Cuiaba", rotulo: "Mato Grosso (UTC−4)" },
+  { valor: "America/Campo_Grande", rotulo: "Mato Grosso do Sul (UTC−4)" },
+  { valor: "America/Manaus", rotulo: "Amazonas (UTC−4)" },
+  { valor: "America/Porto_Velho", rotulo: "Rondônia (UTC−4)" },
+  { valor: "America/Boa_Vista", rotulo: "Roraima (UTC−4)" },
+  { valor: "America/Rio_Branco", rotulo: "Acre (UTC−5)" },
+];
 
 export interface AtividadeEntrada {
   assunto: string;
@@ -197,6 +277,7 @@ export interface AtividadeEntrada {
   hora_fim?: string | null;
   fuso?: string | null;
   participantes?: string | null;
+  participantes_ids?: number[];
   canal?: string | null;
   objetivo?: string | null;
   resultado?: string | null;
@@ -292,7 +373,7 @@ export interface PropostaAutomaticaIn {
   usar_ia: boolean;
 }
 
-/** Gestão comercial › Modelos de proposta (GET /comercial/modelos-proposta). */
+/** Propostas › Modelos de proposta (GET /comercial/modelos-proposta). */
 export interface ModeloProposta {
   id: number;
   nome: string;
@@ -347,7 +428,10 @@ export interface Meta {
   responsavel_tipo: "pessoa" | "equipe";
   responsavel_id: number | null;
   responsavel_nome: string | null;
+  /** Texto legado (metas antigas). Metas novas usam equipe_id. */
   equipe: string | null;
+  equipe_id?: number | null;
+  equipe_nome?: string | null;
   inicio: string;
   fim: string;
   indicador: IndicadorMeta;

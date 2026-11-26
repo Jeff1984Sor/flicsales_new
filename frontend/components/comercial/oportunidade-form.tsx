@@ -18,7 +18,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
-import { CampoDrawer, Drawer } from "@/components/flic/drawer";
+import { CampoDrawer, Drawer, GradeDrawer } from "@/components/flic/drawer";
 import { NativeSelect } from "@/components/flic/form";
 import { notificar } from "@/components/flic/toast";
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,7 @@ export function OportunidadeForm({
     <Drawer
       aberto={aberto}
       onFechar={onFechar}
+      largura="metade"
       titulo={oportunidade ? "Editar oportunidade" : "Nova oportunidade"}
       descricao={oportunidade ? oportunidade.titulo : "Comece com o essencial. Enriqueça no momento certo."}
     >
@@ -135,7 +136,8 @@ function Corpo({
 
   return (
     <form onSubmit={enviar}>
-      <CampoDrawer rotulo="Título" obrigatorio>
+      <GradeDrawer>
+      <CampoDrawer rotulo="Título" obrigatorio className="col-span-full">
         <Input name="titulo" required maxLength={200} defaultValue={o?.titulo ?? ""} placeholder="Ex.: Consultoria de expansão" />
       </CampoDrawer>
       <CampoDrawer rotulo="Funil" obrigatorio>
@@ -193,14 +195,12 @@ function Corpo({
           </NativeSelect>
         </CampoDrawer>
       )}
-      <div className="grid grid-cols-2 gap-3">
         <CampoDrawer rotulo="Valor único previsto (R$)" dica={ganha ? "Venda ganha: ajuste pela revisão financeira." : undefined}>
           <Input name="valor_unico" type="number" min={0} step="0.01" defaultValue={o ? Number(o.valor_unico) : ""} disabled={ganha} />
         </CampoDrawer>
         <CampoDrawer rotulo="Valor recorrente mensal (R$)">
           <Input name="valor_recorrente_mensal" type="number" min={0} step="0.01" defaultValue={o ? Number(o.valor_recorrente_mensal) : ""} disabled={ganha} />
         </CampoDrawer>
-      </div>
       {cp.visivel("previsao_fechamento") && (
         <CampoDrawer rotulo="Previsão de fechamento" obrigatorio={cp.obrigatorio("previsao_fechamento")}>
           <Input name="previsao_fechamento" type="date" defaultValue={o?.previsao_fechamento ?? ""} required={cp.obrigatorio("previsao_fechamento")} />
@@ -225,7 +225,7 @@ function Corpo({
           ))}
         </NativeSelect>
       </CampoDrawer>
-      <details className="mt-5 rounded-[8px] border border-line p-3" open={!!(o?.necessidade || o?.decisor)}>
+      <details className="col-span-full rounded-[8px] border border-line p-3" open={!!(o?.necessidade || o?.decisor)}>
         <summary className="cursor-pointer text-sm font-semibold">Qualificação e estratégia</summary>
         {cp.visivel("origem") && (
           <CampoDrawer rotulo="Origem / canal" obrigatorio={cp.obrigatorio("origem")}>
@@ -253,7 +253,7 @@ function Corpo({
           </CampoDrawer>
         )}
       </details>
-      <div className="mt-5">
+      <div className="col-span-full">
         <CamposPersonalizados
           objeto="oportunidade"
           valores={campos}
@@ -266,6 +266,7 @@ function Corpo({
           }}
         />
       </div>
+      </GradeDrawer>
       {!o && <p className="mt-4 text-xs text-muted">A oportunidade nasce na primeira etapa do funil.</p>}
       <div className="mt-5 flex gap-2">
         <Button type="submit" disabled={salvar.isPending || !pode("comercial.oportunidades.editar")}>

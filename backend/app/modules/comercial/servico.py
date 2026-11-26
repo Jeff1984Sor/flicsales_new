@@ -30,10 +30,11 @@ from app.modules.comercial.models import (
     ModeloComunicacao,
     ModeloProposta,
     Oportunidade,
+    OportunidadeContato,
     OportunidadeEvento,
     Proposta,
 )
-from app.modules.comercial.schemas import AtividadeOut, OportunidadeOut
+from app.modules.comercial.schemas import AtividadeOut, OportunidadeOut, ParticipanteOut
 from app.modules.nucleo.models import CampoCustom, Empresa, Pessoa, Produto
 
 NAO_ENCONTRADA = "Oportunidade não encontrada."
@@ -183,6 +184,8 @@ def serializar_oportunidades(db: Session, ops: list[Oportunidade], ref: date | N
             "funil_nome": funis.get(o.funil_id),
             "etapa_nome": e.nome if e else None,
             "etapa_probabilidade": e.probabilidade if e else None,
+            "etapa_objetivo": e.objetivo if e else None,
+            "etapa_descricao": e.descricao if e else None,
             "empresa_nome": empresas.get(o.empresa_id),
             "contato_nome": pessoas.get(o.contato_id),
             "responsavel_nome": usuarios.get(o.responsavel_id),
@@ -199,12 +202,25 @@ def serializar_atividades(db: Session, ats: list[Atividade], ref: date | None = 
     empresas = _nomes(db, Empresa, (a.empresa_id for a in ats))
     usuarios = _nomes(db, Usuario, (a.responsavel_id for a in ats))
     ops = _nomes(db, Oportunidade, (a.oportunidade_id for a in ats), "titulo")
+    pids = {i for a in ats for i in (a.participantes_ids or [])}
+    pessoas = {p.id: p for p in db.scalars(select(Pessoa).where(Pessoa.id.in_(pids)))} if pids else {}
     return [AtividadeOut.model_validate(a).model_copy(update={
         "empresa_nome": empresas.get(a.empresa_id),
         "responsavel_nome": usuarios.get(a.responsavel_id),
         "oportunidade_titulo": ops.get(a.oportunidade_id),
         "atrasada": atrasada(prazo=a.prazo, status=a.status, hoje=ref),
+        "participantes_ids": list(a.participantes_ids or []),
+        "participantes_detalhe": [ParticipanteOut(id=p.id, nome=p.nome, email=p.email)
+                                  for i in (a.participantes_ids or []) if (p := pessoas.get(i)) is not None],
     }) for a in ats]
+
+
+def contatos_ids_da_oportunidade(db: Session, op: Oportunidade) -> set[int]:
+    """Pessoas que são contato da oportunidade: o principal + as associadas (`oportunidade_contato`)."""
+    ids = set(db.scalars(select(OportunidadeContato.pessoa_id).where(OportunidadeContato.oportunidade_id == op.id)))
+    if op.contato_id is not None:
+        ids.add(op.contato_id)
+    return ids
 
 
 def nomes_empresas(db: Session, ids: Iterable[int | None]) -> dict[int, str]:

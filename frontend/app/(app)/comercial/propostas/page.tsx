@@ -5,11 +5,13 @@ import { FileText } from "lucide-react";
 import { useState } from "react";
 
 import { GerarPropostaDrawer } from "@/components/comercial/gerar-proposta";
+import { ModelosProposta } from "@/components/comercial/modelos-proposta";
 import { PropostaDrawer, rotuloStatusProposta as rotuloStatus, tomStatusProposta as tomStatus } from "@/components/comercial/proposta-drawer";
 import { PropostaForm } from "@/components/comercial/proposta-form";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
+import { Drawer } from "@/components/flic/drawer";
 import { Etiqueta } from "@/components/flic/etiqueta";
 import { useAtalhoNovo } from "@/components/flic/eventos";
 import { PageHeader } from "@/components/flic/page-header";
@@ -20,8 +22,10 @@ import { data, decimal } from "@/lib/format";
 import { type Proposta, STATUS_PROPOSTA } from "@/lib/tipos-comercial";
 
 export default function PropostasPage() {
-  const { pode } = useAuth();
+  const { pode, podeVer } = useAuth();
   const editar = pode("comercial.propostas.editar");
+  const verModelos = podeVer("comercial.recursos");
+  const [modelos, setModelos] = useState(false);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("todos");
   const [form, setForm] = useState<{ aberto: boolean; proposta: Proposta | null }>({ aberto: false, proposta: null });
@@ -74,10 +78,19 @@ export default function PropostasPage() {
         titulo="Propostas"
         descricao="Escopo, condições, versões e aprovação de desconto."
         acoes={
-          editar ? (
-            <Button variant="outline" onClick={() => setGerar(true)}>
-              <span className="text-accent">✧</span> Gerar proposta
-            </Button>
+          editar || verModelos ? (
+            <>
+              {verModelos && (
+                <Button variant="outline" onClick={() => setModelos(true)}>
+                  Modelos de proposta
+                </Button>
+              )}
+              {editar && (
+                <Button variant="outline" onClick={() => setGerar(true)}>
+                  <span className="text-accent">✧</span> Gerar proposta
+                </Button>
+              )}
+            </>
           ) : undefined
         }
         acao={editar ? <Button onClick={() => setForm({ aberto: true, proposta: null })}>+ Novo registro</Button> : undefined}
@@ -115,6 +128,9 @@ export default function PropostasPage() {
 
       <GerarPropostaDrawer aberto={gerar} onFechar={() => setGerar(false)} aoCriar={setDoc} />
       <PropostaDrawer proposta={doc} onTrocar={setDoc} />
+      <Drawer aberto={modelos} onFechar={() => setModelos(false)} largura="metade" rotulo="PROPOSTAS / MODELOS" titulo="Modelos de proposta">
+        {modelos && <ModelosProposta />}
+      </Drawer>
     </>
   );
 }

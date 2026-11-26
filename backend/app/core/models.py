@@ -187,3 +187,25 @@ class RateLimitEvento(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     chave: Mapped[str] = mapped_column(String(200), index=True)
     em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora, index=True)
+
+
+class Equipe(Base, Timestamped):
+    """Equipe comercial/financeira (0009): agrupa usuários (Administração › Usuários e perfis › Equipes). Não se exclui:
+    `ativo=False`. Metas podem ser por equipe (`meta.equipe_id`)."""
+
+    __tablename__ = "equipe"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(120), unique=True)
+    descricao: Mapped[str | None] = mapped_column(Text)
+    lider_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
+class EquipeUsuario(Base):
+    """Vínculo usuário ↔ equipe (um usuário pode estar em mais de uma)."""
+
+    __tablename__ = "equipe_usuario"
+
+    equipe_id: Mapped[int] = mapped_column(ForeignKey("equipe.id"), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), primary_key=True, index=True)

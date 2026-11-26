@@ -11,7 +11,15 @@ from app.core.deps import Ctx
 from app.core.schemas import EnvioEmailOut
 from app.domain import RegraViolada
 from app.domain import envio as dom_envio
-from app.domain.atividade import validar_atividade, validar_conclusao
+from app.domain.atividade import (
+    FUSOS_BRASIL,
+    hora_fim_efetiva,
+    texto_participantes,
+    validar_atividade,
+    validar_conclusao,
+    validar_fuso,
+    validar_participantes,
+)
 from app.domain.leitura import AtividadeResumo, OportunidadeResumo, TituloResumo, ler_momento
 from app.domain.titulos import EM_ABERTO
 from app.modules.comercial import regras
@@ -26,6 +34,7 @@ from app.modules.comercial.schemas import (
     ComunicacaoEnvioIn,
     ComunicacaoOut,
     ConcluirIn,
+    FusoOut,
     HojeOut,
     RascunhoOut,
 )
@@ -82,20 +91,43 @@ def _quando(a: Atividade) -> str:
     return f"{a.prazo.strftime('%d/%m/%Y')}{hora}"
 
 
+@router.get("/atividades/fusos", response_model=list[FusoOut])
+def fusos(ctx: Ctx):
+    """Fusos do Brasil (valor IANA + rótulo amigável) para a lista suspensa da atividade."""
+    return [FusoOut(valor=v, rotulo=r) for v, r in FUSOS_BRASIL]
+
+
 @router.get("/atividades/{atividade_id}", response_model=AtividadeOut)
 def obter_atividade(atividade_id: int, ctx: Ctx):
     a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.")
     return sv.serializar_atividades(ctx.db, [a])[0]
 
 
+def _participantes(ctx: Ctx, ids: list[int] | None, op: Oportunidade | None,
+                   texto: str | None) -> tuple[list[int], str | None]:
+    """Participantes escolhidos (pessoas; com oportunidade, entre os contatos dela). Com ids, o texto é montado
+    ("Nome <email>; …"); sem ids, o texto é livre."""
+    ids = list(ids or [])
+    if not ids:
+        return [], (texto or "").strip() or None
+    pessoas = {p.id: p for p in ctx.db.scalars(select(Pessoa).where(Pessoa.id.in_(set(ids))))}
+    associados = sv.contatos_ids_da_oportunidade(ctx.db, op) if op is not None else None
+    ids = validar_participantes(ids, existentes=set(pessoas), associados=associados)
+    return ids, texto_participantes([(pessoas[i].nome, pessoas[i].email) for i in ids])
+
+
 @router.post("/atividades", response_model=AtividadeOut, status_code=201)
 def criar_atividade(dados: AtividadeCriar, ctx: Ctx):
+    hora_fim = hora_fim_efetiva(dados.tipo, dados.hora_fim)  # horário final só em reunião
     validar_atividade(assunto=dados.assunto, tipo=dados.tipo, prazo=dados.prazo, hora_inicio=dados.hora_inicio,
-                      hora_fim=dados.hora_fim)
+                      hora_fim=hora_fim)
+    fuso = validar_fuso(dados.fuso)
     empresa_id, op = _vinculos(ctx, dados.empresa_id, dados.oportunidade_id)
-    a = Atividade(**dados.model_dump(exclude={"responsavel_id", "empresa_id", "fuso"}),
+    ids, texto = _participantes(ctx, dados.participantes_ids, op, dados.participantes)
+    a = Atividade(**dados.model_dump(exclude={"responsavel_id", "empresa_id", "fuso", "hora_fim", "participantes",
+                                              "participantes_ids"}),
                   responsavel_id=sv.responsavel_efetivo(ctx, dados.responsavel_id), empresa_id=empresa_id,
-                  fuso=dados.fuso or "America/Sao_Paulo", status="pendente")
+                  hora_fim=hora_fim, fuso=fuso, participantes=texto, participantes_ids=ids, status="pendente")
     a.assunto = a.assunto.strip()
     ctx.db.add(a)
     ctx.db.flush()
@@ -112,12 +144,28 @@ def atualizar_atividade(atividade_id: int, dados: AtividadeAtualizar, ctx: Ctx):
     a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.")
     antes = audit.snapshot(a)
     d = dados.model_dump(exclude_unset=True)
-    validar_atividade(assunto=d.get("assunto", a.assunto), tipo=d.get("tipo") or a.tipo,
+    tipo = d.get("tipo") or a.tipo
+    hora_fim = hora_fim_efetiva(tipo, d.get("hora_fim", a.hora_fim))  # deixou de ser reunião → sem horário final
+    validar_atividade(assunto=d.get("assunto", a.assunto), tipo=tipo,
                       prazo=d.get("prazo", a.prazo), hora_inicio=d.get("hora_inicio", a.hora_inicio),
-                      hora_fim=d.get("hora_fim", a.hora_fim))
+                      hora_fim=hora_fim)
+    if "hora_fim" in d or hora_fim != a.hora_fim:
+        d["hora_fim"] = hora_fim
+    if "fuso" in d:  # fuso antigo fora da lista continua até ser trocado
+        if d["fuso"]:
+            d["fuso"] = validar_fuso(d["fuso"], atual=a.fuso)
+        else:
+            d.pop("fuso")
+    op = None
     if "oportunidade_id" in d or "empresa_id" in d:
-        empresa_id, _ = _vinculos(ctx, d.get("empresa_id", a.empresa_id), d.get("oportunidade_id", a.oportunidade_id))
+        empresa_id, op = _vinculos(ctx, d.get("empresa_id", a.empresa_id), d.get("oportunidade_id", a.oportunidade_id))
         d["empresa_id"] = empresa_id
+    if {"participantes_ids", "participantes", "oportunidade_id"} & set(d):
+        if op is None and "oportunidade_id" not in d and a.oportunidade_id:
+            op = ctx.db.get(Oportunidade, a.oportunidade_id)
+        ids = d["participantes_ids"] if d.get("participantes_ids") is not None else a.participantes_ids
+        d["participantes_ids"], d["participantes"] = _participantes(ctx, ids, op, d.get("participantes",
+                                                                                         a.participantes))
     if "responsavel_id" in d:
         if d["responsavel_id"] is None or ctx.somente_meus_registros():
             d.pop("responsavel_id")

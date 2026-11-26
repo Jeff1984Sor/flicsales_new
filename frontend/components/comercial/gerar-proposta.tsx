@@ -121,7 +121,7 @@ function Corpo({ oportunidadeId, onFechar, aoCriar }: { oportunidadeId: number |
             ? "Modelos indisponíveis no momento: a proposta sai com os textos padrão."
             : modelo
               ? `Validade de ${modelo.validade_dias} dia(s) · condição ${modelo.condicao_padrao ?? "à vista"}.`
-              : "Cadastre modelos em Gestão comercial."
+              : "Cadastre modelos em Propostas › Modelos de proposta."
         }
       >
         <NativeSelect value={modeloId} onChange={(e) => setModeloEscolhido(e.target.value)}>

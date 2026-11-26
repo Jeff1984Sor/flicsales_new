@@ -21,7 +21,7 @@ interface Cartao {
 }
 
 const CARTOES: Cartao[] = [
-  { titulo: "Usuários e perfis", texto: "Quem entra, com qual perfil e escopo de registros. E-mail de envio.", icone: ShieldCheck, href: "/configuracoes/usuarios", recurso: "nucleo.administracao" },
+  { titulo: "Usuários e perfis", texto: "Quem entra, com qual perfil e escopo de registros. Equipes e e-mail de envio.", icone: ShieldCheck, href: "/configuracoes/usuarios", recurso: "nucleo.administracao" },
   { titulo: "Identidade", texto: "Nome, logo, cores e assinatura padrão de e-mail.", icone: Palette, href: "/configuracoes/identidade", recurso: "configuracoes" },
   { titulo: "Categorias e contas", texto: "Plano de categorias, centros de custo e contas financeiras.", icone: FolderTree, href: "/financeiro/categorias", recurso: "financeiro.cadastros" },
   { titulo: "Qualidade dos dados", texto: "Duplicidades e mesclagem revisada, preservando vínculos.", icone: Database, href: "/nucleo/cadastros", recurso: "nucleo.cadastros" },

@@ -62,6 +62,7 @@ export function PropostaDrawer({ proposta, onTrocar }: { proposta: Proposta | nu
       <Drawer
         aberto={!!doc}
         onFechar={() => onTrocar(null)}
+        largura="metade"
         rotulo={doc ? `PROPOSTA / VERSÃO ${doc.versao}` : undefined}
         titulo={doc?.titulo}
         descricao={doc ? `${doc.empresa_nome ?? "—"} · ${doc.responsavel_nome ?? "—"}` : undefined}
