@@ -100,7 +100,6 @@ export function EnviarEmailDrawer({
       rotulo="E-MAIL / ENVIO"
       titulo="Enviar e-mail"
       descricao={contexto}
-      largura={560}
     >
       {aberto && (
         <Corpo

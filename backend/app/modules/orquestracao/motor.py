@@ -29,7 +29,14 @@ from app.domain import RegraViolada
 from app.domain import automacao as dom
 from app.domain import envio as dom_envio
 from app.domain.atividade import validar_atividade
-from app.modules.comercial.models import Atividade, Comunicacao, Etapa, Oportunidade, OportunidadeEvento
+from app.modules.comercial.models import (
+    Atividade,
+    Comunicacao,
+    Etapa,
+    ModeloComunicacao,
+    Oportunidade,
+    OportunidadeEvento,
+)
 from app.modules.financeiro.models import Baixa, Cobranca, Recorrencia, Titulo
 from app.modules.nucleo.models import CampoCustom, Empresa, Pessoa
 from app.modules.orquestracao import evolution
@@ -244,9 +251,26 @@ def _enviar_whatsapp(db: Session, a: Automacao, oc: dom.Ocorrencia, hoje: date, 
     return "executada", f"comunicacao:{c.id}", f"WhatsApp enviado para {para} ({quem})"
 
 
+def _variaveis(db: Session, oc: dom.Ocorrencia) -> dict[str, str]:
+    """Variáveis da ocorrência + todas as do modelo de e-mail (parte 4: responsável, assinaturas, campos padrão e
+    personalizados) quando há oportunidade. As da ocorrência vencem (atividade.assunto, titulo.* …)."""
+    from app.modules.comercial import servico as sv_comercial
+    from app.modules.comercial.models import Oportunidade
+
+    op = db.get(Oportunidade, oc.oportunidade_id) if oc.oportunidade_id else None
+    extras = sv_comercial.variaveis_modelo(db, usuario=None, op=op) if op else {}
+    return {**{k: v for k, v in extras.items() if v is not None}, **oc.variaveis}
+
+
 def aplicar_acao(db: Session, a: Automacao, oc: dom.Ocorrencia, hoje: date) -> tuple[str, str | None, str]:
     """(resultado, registro_criado, detalhe). Levanta RegraViolada quando não dá para executar."""
-    texto = dom.renderizar(a.conteudo, oc.variaveis)
+    variaveis = _variaveis(db, oc)
+    if a.modelo_id is not None and a.acao == "enviar_email":  # modelo de e-mail (carregado agora: versão atual)
+        m = db.get(ModeloComunicacao, a.modelo_id)
+        dom.validar_modelo_email(a.acao, m.canal if m else None, bool(m and m.ativo))
+        texto = dom.texto_do_modelo(m.assunto, m.conteudo, variaveis)
+    else:
+        texto = dom.renderizar(a.conteudo, variaveis)
     if a.acao == "criar_atividade":
         return _criar_atividade(db, a, oc, hoje, texto)
     if a.acao == "notificar":

@@ -5,7 +5,9 @@ Permissões (app/core/permissoes.py + as regras abaixo):
   empresas | pessoas | produtos            → nucleo.cadastros.(ver|editar)
   fornecedores | categorias | centros-custo | contas → financeiro.cadastros.(ver|editar)
   campos                                    → nucleo.campos.(ver|editar)
-  duplicidades, empresas/{id}/mesclar       → nucleo.administracao.(ver|editar)  (Qualidade dos dados)
+  duplicidades, empresas/{id}/mesclar       → nucleo.administracao.(ver|editar)  (Qualidade dos dados, antigo)
+  qualidade/(resumo|duplicidades|comparar|incompletos|vinculos|unioes) → nucleo.administracao.ver (parte 4)
+  qualidade/(unir|manter-separados)         → nucleo.cadastros.editar
   busca                                     → qualquer logado; cada grupo respeita a permissão do recurso
   consultas/cnpj|cep                        → nucleo.cadastros.ver  (consulta pública no servidor; nada é gravado)
   empresas/{id}/(socios|anexos|cnpj/aplicar) → nucleo.cadastros.(ver|editar)
@@ -13,7 +15,7 @@ Permissões (app/core/permissoes.py + as regras abaixo):
   planilhas/(fornecedores|categorias|centros-custo|contas) → financeiro.cadastros.(ver | editar)
   campos/sugeridos                          → nucleo.campos.(ver|editar)
   campos/padroes                            → GET livre para logados (os formulários usam); PATCH nucleo.campos.editar
-  listas/{segmento|porte|motivo_perda}      → GET livre para logados (alimenta selects); o resto
+  listas/{segmento|porte|origem|motivo_perda} → GET livre para logados (alimenta selects); o resto
                                               nucleo.administracao.editar (Governança de ajustes)
 Nada é excluído: DELETE inativa (ou arquiva). Toda mudança é auditada.
 """
@@ -41,6 +43,7 @@ from app.domain import RegraViolada
 from app.domain import campos_padrao as dom_padrao
 from app.domain import campos_sugeridos as dom_sugeridos
 from app.domain import listas as dom_listas
+from app.domain import qualidade as dom_q
 from app.domain.cadastro import (
     CAMPOS_ENDERECO,
     CAMPOS_PREENCHIVEIS_CNPJ,
@@ -62,7 +65,7 @@ from app.domain.caixa import validar_edicao_conta
 from app.domain.campos_exibicao import EtapaRef, validar_exibicao
 from app.domain.contatos import principal_de, validar_emails, validar_telefones
 from app.domain.produto import descrever_recorrencia, validar_desconto, validar_recorrencia
-from app.modules.comercial.models import Etapa, Funil, Oportunidade
+from app.modules.comercial.models import Atividade, Comunicacao, Etapa, Funil, Oportunidade, OportunidadeContato
 from app.modules.financeiro.models import Baixa, Titulo, Transferencia
 from app.modules.nucleo import consultas, planilhas, regras, servico
 from app.modules.nucleo.comprovante import gerar_comprovante_cnpj
@@ -72,18 +75,22 @@ from app.modules.nucleo.models import (
     Categoria,
     CentroCusto,
     ContaFinanceira,
+    DuplicidadeIgnorada,
     Empresa,
     EmpresaAnexo,
     EmpresaSocio,
     OpcaoLista,
     Pessoa,
     Produto,
+    UniaoCadastro,
 )
 from app.modules.nucleo.schemas import (
     AnexoSaida,
     ArquivarIn,
     BuscaSaida,
+    CadastroDuplicado,
     CampoAtualizar,
+    CampoComparado,
     CampoCriar,
     CampoPadraoAtualizar,
     CampoPadraoSaida,
@@ -95,6 +102,7 @@ from app.modules.nucleo.schemas import (
     CentroAtualizar,
     CentroCriar,
     CentroSaida,
+    ComparacaoSaida,
     ConsultaCepSaida,
     ConsultaCnpjSaida,
     ContaAtualizar,
@@ -114,23 +122,32 @@ from app.modules.nucleo.schemas import (
     FornecedorCriar,
     FornecedorSaida,
     GrupoBusca,
+    GrupoDuplicidade,
     ImportacaoSaida,
     ItemBusca,
+    ManterSeparadosIn,
     MesclarIn,
     MesclaSaida,
     OpcaoListaAtualizar,
     OpcaoListaCriar,
     OpcaoListaSaida,
     Papel,
+    PendenciaSaida,
     PessoaAtualizar,
     PessoaCriar,
     PessoaSaida,
     ProdutoAtualizar,
     ProdutoCriar,
     ProdutoSaida,
+    QualidadeResumo,
     ReordenarIn,
     SocioSaida,
     TipoAnexo,
+    TipoCadastro,
+    UniaoSaida,
+    UnirIn,
+    UnirSaida,
+    VinculoSaida,
     _ReceitaSaida,
 )
 
@@ -140,6 +157,9 @@ adicionar_regras([
     ("GET", r"/nucleo/listas/[^/]+$", None),  # segmento/porte/motivo de perda: alimenta selects de todos
     ("*", r"/nucleo/listas/", "nucleo.administracao.*e"),  # Governança de ajustes
     ("POST", r"/nucleo/empresas/\d+/mesclar$", "nucleo.administracao.editar"),
+    # Qualidade de dados (parte 4): ver = nucleo.administracao.ver (padrão do core); unir e manter separados mexem em
+    # cadastro → nucleo.cadastros.editar
+    ("POST", r"/nucleo/qualidade/(unir|manter-separados)$", "nucleo.cadastros.editar"),
     ("*", r"/nucleo/(fornecedores|categorias|centros-custo|contas)", "financeiro.cadastros.*e"),
     ("GET", r"/nucleo/consultas/(cnpj|cep)/[^/]+$", "nucleo.cadastros.ver"),
     ("*", r"/nucleo/planilhas/(fornecedores|categorias|centros-custo|contas)/", "financeiro.cadastros.*e"),
@@ -266,6 +286,8 @@ def _empresa_completa(ctx: Ctx, e: Empresa, modelo=EmpresaSaida):
     cat = ctx.db.get(Categoria, e.categoria_padrao_id).nome if e.categoria_padrao_id else None
     saida = _empresa_saida(e, opp=n_opp, tit=linha.n if linha else 0, saldo=linha.saldo if linha else 0, resp=resp,
                            categoria=cat, modelo=modelo, ve=_ve_contagens(ctx))
+    if e.unida_em_id:
+        saida.unida_em_nome = ctx.db.scalar(select(Empresa.nome).where(Empresa.id == e.unida_em_id))
     if modelo is EmpresaDetalhe:
         contatos = ctx.db.scalars(select(Pessoa).where(Pessoa.empresa_id == e.id, Pessoa.ativo.is_(True))
                                   .order_by(Pessoa.nome))
@@ -318,7 +340,7 @@ def listar_empresas(ctx: Ctx, q: str | None = None, papel: Papel | None = None,
     consulta = (select(Empresa, opp.c.n, tit.c.n, tit.c.saldo, Usuario.nome)
                 .outerjoin(opp, opp.c.eid == Empresa.id).outerjoin(tit, tit.c.eid == Empresa.id)
                 .outerjoin(Usuario, Usuario.id == Empresa.responsavel_id))
-    consulta = _situacao(consulta, Empresa.ativo, situacao)
+    consulta = _situacao(consulta, Empresa.ativo, situacao).where(Empresa.unida_em_id.is_(None))  # unidas: fora
     if q and q.strip():
         termo = q.strip()
         consulta = consulta.where(or_(Empresa.nome_chave.contains(chave_de_nome(termo)),
@@ -432,7 +454,10 @@ def _pessoa_saida(p: Pessoa, empresa: str | None, resp: str | None) -> PessoaSai
 def _pessoa_completa(ctx: Ctx, p: Pessoa) -> PessoaSaida:
     emp = ctx.db.get(Empresa, p.empresa_id).nome if p.empresa_id else None
     resp = ctx.db.get(Usuario, p.responsavel_id).nome if p.responsavel_id else None
-    return _pessoa_saida(p, emp, resp)
+    saida = _pessoa_saida(p, emp, resp)
+    if p.unida_em_id:
+        saida.unida_em_nome = ctx.db.scalar(select(Pessoa.nome).where(Pessoa.id == p.unida_em_id))
+    return saida
 
 
 def _validar_pessoa(ctx: Ctx, p: Pessoa | None, dados: dict) -> dict:
@@ -479,7 +504,7 @@ def listar_pessoas(ctx: Ctx, q: str | None = None, empresa_id: int | None = None
                    por_pagina: int = Query(50, ge=1, le=200)):
     consulta = (select(Pessoa, Empresa.nome, Usuario.nome).outerjoin(Empresa, Empresa.id == Pessoa.empresa_id)
                 .outerjoin(Usuario, Usuario.id == Pessoa.responsavel_id))
-    consulta = _situacao(consulta, Pessoa.ativo, situacao)
+    consulta = _situacao(consulta, Pessoa.ativo, situacao).where(Pessoa.unida_em_id.is_(None))  # unidas: fora
     if base_legal:  # "sem" = pessoas sem base legal registrada
         consulta = consulta.where(Pessoa.base_legal.is_(None) if base_legal == "sem"
                                   else Pessoa.base_legal == validar_base_legal(base_legal))
@@ -677,7 +702,8 @@ def _garantir_contato(ctx: Ctx, e: Empresa, contato: str | None, email: str | No
 @router.get("/fornecedores", response_model=Pagina[FornecedorSaida])
 def listar_fornecedores(ctx: Ctx, q: str | None = None, situacao: Situacao = "ativos", pagina: int = Query(1, ge=1),
                         por_pagina: int = Query(50, ge=1, le=200)):
-    consulta = _situacao(select(Empresa).where(Empresa.papel_fornecedor.is_(True)), Empresa.ativo, situacao)
+    consulta = _situacao(select(Empresa).where(Empresa.papel_fornecedor.is_(True), Empresa.unida_em_id.is_(None)),
+                         Empresa.ativo, situacao)
     if q and q.strip():
         consulta = consulta.where(or_(Empresa.nome_chave.contains(chave_de_nome(q)),
                                       Empresa.documento.contains(q.strip())))
@@ -1245,7 +1271,7 @@ ROTULO_USO = {"dashboard": "Dashboard", "automacao": "Automação", "etapa": "Et
 # ================================================================================================= listas (governança)
 def _tipo_lista(tipo: str) -> str:
     if tipo not in dom_listas.TIPOS:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lista não encontrada. Use segmento, porte ou motivo_perda.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lista não encontrada. Use segmento, porte, origem ou motivo_perda.")
     return tipo
 
 
@@ -1265,8 +1291,13 @@ def _outros_nomes(ctx: Ctx, tipo: str, exceto_id: int | None = None) -> list[str
 
 @router.get("/listas/{tipo}", response_model=list[OpcaoListaSaida])
 def listar_opcoes(tipo: str, ctx: Ctx, incluir_inativos: bool = False):
-    """Opções na ordem. Sem `incluir_inativos`, só as ativas (selects); com ele, todas (Governança de ajustes)."""
-    return servico.opcoes_da_lista(ctx.db, _tipo_lista(tipo), so_ativas=not incluir_inativos)
+    """Opções na ordem. Sem `incluir_inativos`, só as ativas (selects); com ele, todas (Governança de ajustes).
+    A lista de origens (parte 4) nasce na primeira leitura: padrões + origens já usadas nas empresas (idempotente)."""
+    tipo = _tipo_lista(tipo)
+    if tipo == "origem" and not ctx.db.scalar(select(OpcaoLista.id).where(OpcaoLista.tipo == tipo).limit(1)):
+        servico.garantir_listas_padrao(ctx.db)
+        _commit(ctx, "Já existe esta opção na lista.")
+    return servico.opcoes_da_lista(ctx.db, tipo, so_ativas=not incluir_inativos)
 
 
 @router.post("/listas/{tipo}", response_model=OpcaoListaSaida, status_code=201)
@@ -1557,7 +1588,8 @@ def busca_global(ctx: Ctx, q: str = Query("", max_length=100)):
     grupos: list[GrupoBusca] = []
 
     if ctx.pode("nucleo.cadastros.ver"):
-        emp = ctx.db.scalars(select(Empresa).where(or_(Empresa.nome_chave.contains(chave),
+        emp = ctx.db.scalars(select(Empresa).where(Empresa.unida_em_id.is_(None),
+                                                   or_(Empresa.nome_chave.contains(chave),
                                                        Empresa.nome_fantasia.ilike(like),
                                                        Empresa.documento.contains(termo)))
                              .order_by(Empresa.ativo.desc(), Empresa.nome_chave).limit(LIMITE_BUSCA)).all()
@@ -1603,3 +1635,288 @@ def busca_global(ctx: Ctx, q: str = Query("", max_length=100)):
                           href=f"/financeiro/{t.direcao}?id={t.id}") for t, emp_nome in tits]))
 
     return BuscaSaida(termo=termo, grupos=grupos)
+
+
+# ================================================================================================= qualidade de dados
+# Parte 4, §1.6 — Núcleo › Administração › Qualidade de dados. Regras em app.domain.qualidade; a união em
+# servico.unir_cadastros. Ver = nucleo.administracao.ver; unir / manter separados = nucleo.cadastros.editar.
+HREF_CADASTRO = {"empresa": "/nucleo/cadastros?aba=empresas&id={}", "pessoa": "/nucleo/cadastros?aba=pessoas&id={}"}
+HREF_REGISTRO = {"comunicacao": "/comercial/comunicacoes?id={}", "atividade": "/comercial/atividades?id={}"}
+AVISO_UNIAO = ("Compare os campos e escolha o cadastro principal antes de unir. Os vínculos do outro passam para o "
+               "principal; valores financeiros e o histórico permanecem preservados. A união não pode ser desfeita "
+               "pela tela.")
+
+
+def _contagens_empresas(ctx: Ctx, ids: list[int]) -> dict[int, dict[str, int]]:
+    if not ids:
+        return {}
+    opp = dict(ctx.db.execute(select(Oportunidade.empresa_id, func.count()).where(Oportunidade.empresa_id.in_(ids))
+                              .group_by(Oportunidade.empresa_id)).all())
+    pes = dict(ctx.db.execute(select(Pessoa.empresa_id, func.count()).where(
+        Pessoa.empresa_id.in_(ids), Pessoa.ativo.is_(True), Pessoa.unida_em_id.is_(None))
+        .group_by(Pessoa.empresa_id)).all())
+    tit = dict(ctx.db.execute(select(Titulo.empresa_id, func.count()).where(
+        Titulo.empresa_id.in_(ids), Titulo.direcao == "receber", Titulo.status != "cancelado")
+        .group_by(Titulo.empresa_id)).all())
+    return {i: {"oportunidades": opp.get(i, 0), "contatos": pes.get(i, 0), "recebiveis": tit.get(i, 0)} for i in ids}
+
+
+def _contagens_pessoas(ctx: Ctx, ids: list[int]) -> dict[int, dict[str, int]]:
+    if not ids:
+        return {}
+    pares = set(ctx.db.execute(select(Oportunidade.contato_id, Oportunidade.id)
+                               .where(Oportunidade.contato_id.in_(ids))).all())
+    pares |= set(ctx.db.execute(select(OportunidadeContato.pessoa_id, OportunidadeContato.oportunidade_id)
+                                .where(OportunidadeContato.pessoa_id.in_(ids))).all())
+    n: dict[int, int] = {}
+    for pid, _ in pares:
+        n[pid] = n.get(pid, 0) + 1
+    return {i: {"oportunidades": n.get(i, 0)} for i in ids}
+
+
+_ROTULOS_CONTAGEM = {"oportunidades": ("oportunidade", "oportunidades"), "contatos": ("contato", "contatos"),
+                     "recebiveis": ("recebível", "recebíveis")}
+
+
+def _texto_campo(ctx: Ctx, campo: str, valor) -> str | None:
+    if valor in (None, ""):
+        return None
+    modelo = {"responsavel_id": Usuario, "empresa_id": Empresa, "categoria_padrao_id": Categoria}.get(campo)
+    if modelo is not None:
+        obj = ctx.db.get(modelo, valor)
+        return obj.nome if obj else str(valor)
+    return str(valor)
+
+
+def _cadastro_duplicado(ctx: Ctx, tipo: str, obj, contagens: dict[str, int]) -> CadastroDuplicado:
+    texto = dom_q.texto_contagens((n, *_ROTULOS_CONTAGEM[k]) for k, n in contagens.items())
+    campos = {rotulo: _texto_campo(ctx, c, getattr(obj, c)) for c, rotulo in dom_q.CAMPOS_COMPARACAO[tipo]}
+    base = dict(id=obj.id, nome=obj.nome, telefone=obj.telefone, contagens_texto=texto, campos=campos,
+                href=HREF_CADASTRO[tipo].format(obj.id), **contagens)
+    if tipo == "empresa":
+        return CadastroDuplicado(documento=obj.documento, email=obj.email_financeiro, detalhe=obj.nome_fantasia,
+                                 **base)
+    return CadastroDuplicado(email=obj.email, detalhe=_texto_campo(ctx, "empresa_id", obj.empresa_id), **base)
+
+
+def _ignorados(ctx: Ctx, tipo: str) -> set[tuple[int, int]]:
+    return {(a, b) for a, b in ctx.db.execute(select(DuplicidadeIgnorada.a_id, DuplicidadeIgnorada.b_id)
+                                               .where(DuplicidadeIgnorada.tipo == tipo)).all()}
+
+
+def _contatos_pessoa(p: Pessoa) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    emails = [p.email, *(i.get("email") for i in p.emails or [] if isinstance(i, dict))]
+    telefones = [p.telefone, *(i.get("numero") for i in p.telefones or [] if isinstance(i, dict))]
+    return tuple(x for x in emails if x), tuple(x for x in telefones if x)
+
+
+def _grupos_duplicidade(ctx: Ctx) -> tuple[list[dom_q.Grupo], dict[str, dict]]:
+    empresas = {e.id: e for e in ctx.db.scalars(select(Empresa).where(Empresa.ativo.is_(True),
+                                                                       Empresa.unida_em_id.is_(None)))}
+    pessoas = {p.id: p for p in ctx.db.scalars(select(Pessoa).where(Pessoa.ativo.is_(True),
+                                                                     Pessoa.unida_em_id.is_(None)))}
+    pares_e = dom_q.pares_empresas(dom_q.EmpresaQ(e.id, e.nome, e.documento) for e in empresas.values())
+    pares_p = dom_q.pares_pessoas(dom_q.PessoaQ(p.id, p.nome, *_contatos_pessoa(p)) for p in pessoas.values())
+    grupos = (dom_q.agrupar("empresa", pares_e, _ignorados(ctx, "empresa"))
+              + dom_q.agrupar("pessoa", pares_p, _ignorados(ctx, "pessoa")))
+    return grupos, {"empresa": empresas, "pessoa": pessoas}
+
+
+def _pendencias(ctx: Ctx) -> list[dom_q.Pendencia]:
+    db = ctx.db
+    empresas = list(db.scalars(select(Empresa).where(Empresa.ativo.is_(True), Empresa.unida_em_id.is_(None))
+                               .order_by(Empresa.nome_chave)))
+    pessoas = list(db.scalars(select(Pessoa).where(Pessoa.ativo.is_(True), Pessoa.unida_em_id.is_(None))
+                              .order_by(Pessoa.nome)))
+    abertos = set(db.scalars(select(Titulo.empresa_id).where(
+        Titulo.direcao == "receber", Titulo.status.in_(("aberto", "parcial"))).distinct()))
+    com_email_fin = {p.empresa_id for p in pessoas if p.empresa_id and any(
+        isinstance(i, dict) and i.get("tipo") == "financeiro" and i.get("email") for i in p.emails or [])}
+
+    def obrigatorios(objeto: str) -> list[tuple[str, str, tuple[str, ...]]]:
+        fixos = [(e.campo, e.nome, dom_padrao.catalogo(objeto, e.campo).alternativos)
+                 for e in servico.campos_padrao(db, objeto) if e.obrigatorio and not e.fixo]
+        custom = [(f"custom:{d.slug}", d.nome, ()) for d in servico.definicoes(db, objeto)
+                  if d.obrigatorio and not d.arquivado]
+        return fixos + custom
+
+    def valores(obj, objeto: str) -> dict:
+        v = {c.campo: getattr(obj, c.campo, None) for c in dom_padrao.CATALOGO[objeto]}
+        v.update(emails=getattr(obj, "emails", None), telefones=getattr(obj, "telefones", None))
+        v.update({f"custom:{k}": x for k, x in (obj.campos_custom or {}).items()})
+        return v
+
+    obr_e, obr_p = obrigatorios("empresa"), obrigatorios("pessoa")
+    out: list[dom_q.Pendencia] = []
+    for e in empresas:
+        out += dom_q.pendencias_empresa(dom_q.EmpresaInc(
+            e.id, e.nome, cliente=bool(e.papel_cliente), documento=e.documento,
+            tem_email_financeiro=bool(e.email_financeiro) or e.id in com_email_fin, recebivel_aberto=e.id in abertos,
+            obrigatorios_vazios=dom_q.obrigatorios_vazios(obr_e, valores(e, "empresa"))))
+    for p in pessoas:
+        out += dom_q.pendencias_pessoa(dom_q.PessoaInc(
+            p.id, p.nome, canal_preferido=p.canal_preferido, tem_email=bool(p.email or principal_de(p.emails, "email")),
+            tem_telefone=bool(p.telefone or principal_de(p.telefones, "numero")),
+            obrigatorios_vazios=dom_q.obrigatorios_vazios(obr_p, valores(p, "pessoa"))))
+    return out
+
+
+def _divergencias(ctx: Ctx) -> list[dom_q.Divergencia]:
+    from sqlalchemy.orm import aliased
+
+    db = ctx.db
+    emp_reg, emp_opp = aliased(Empresa), aliased(Empresa)
+    itens: list[dom_q.VinculoQ] = []
+
+    def coletar(tipo: str, modelo, rotulo, coluna_empresa, juncao_opp) -> None:
+        q = (select(modelo.id, rotulo, coluna_empresa, emp_reg.nome, Oportunidade.id, Oportunidade.titulo,
+                    Oportunidade.empresa_id, emp_opp.nome)
+             .select_from(modelo).join(Oportunidade, juncao_opp).join(emp_reg, emp_reg.id == coluna_empresa)
+             .join(emp_opp, emp_opp.id == Oportunidade.empresa_id).where(coluna_empresa != Oportunidade.empresa_id))
+        for linha in db.execute(q.order_by(modelo.id, Oportunidade.id)).all():
+            itens.append(dom_q.VinculoQ(tipo, linha[0], linha[1] or "Sem título", *linha[2:]))
+
+    coletar("comunicacao", Comunicacao, func.coalesce(Comunicacao.titulo, Comunicacao.canal), Comunicacao.empresa_id,
+            Oportunidade.id == Comunicacao.oportunidade_id)
+    coletar("atividade", Atividade, Atividade.assunto, Atividade.empresa_id,
+            Oportunidade.id == Atividade.oportunidade_id)
+    coletar("contato_oportunidade", Pessoa, Pessoa.nome, Pessoa.empresa_id, Oportunidade.contato_id == Pessoa.id)
+    coletar("contato_oportunidade", Pessoa, Pessoa.nome, Pessoa.empresa_id,
+            Oportunidade.id.in_(select(OportunidadeContato.oportunidade_id)
+                                .where(OportunidadeContato.pessoa_id == Pessoa.id)))
+    return dom_q.divergencias(itens)
+
+
+def _uniao_saida(ctx: Ctx, u: UniaoCadastro) -> UniaoSaida:
+    principal = ctx.db.get(Empresa if u.tipo == "empresa" else Pessoa, u.principal_id)
+    autor = ctx.db.get(Usuario, u.usuario_id) if u.usuario_id else None
+    movidos = {k: int(v) for k, v in ((u.resumo or {}).get("movidos") or {}).items()}
+    return UniaoSaida(id=u.id, tipo=u.tipo, principal_id=u.principal_id,
+                      principal_nome=principal.nome if principal else None, absorvido_id=u.absorvido_id,
+                      absorvido_nome=u.absorvido_nome, resumo=movidos, detalhes=u.resumo or {},
+                      total_movidos=sum(movidos.values()), usuario_nome=autor.nome if autor else None,
+                      criado_em=u.criado_em)
+
+
+def _cadastro(ctx: Ctx, tipo: str, cid: int, o_que: str):
+    return _ou_404(ctx.db.get(Empresa if tipo == "empresa" else Pessoa, cid), o_que)
+
+
+@router.get("/qualidade/resumo", response_model=QualidadeResumo)
+def qualidade_resumo(ctx: Ctx):
+    grupos, _ = _grupos_duplicidade(ctx)
+    return QualidadeResumo(duplicidades=len(grupos), incompletos=dom_q.contar_cadastros(_pendencias(ctx)),
+                           vinculos=len(_divergencias(ctx)))
+
+
+@router.get("/qualidade/duplicidades", response_model=list[GrupoDuplicidade])
+def qualidade_duplicidades(ctx: Ctx, tipo: TipoCadastro | None = None):
+    """Grupos de possíveis duplicidades (empresas e pessoas ativas, sem as já unidas e sem os pares marcados
+    "Manter separados"), dos mais certos para os menos certos."""
+    grupos, cadastros = _grupos_duplicidade(ctx)
+    if tipo:
+        grupos = [g for g in grupos if g.tipo == tipo]
+    contagens = {"empresa": _contagens_empresas(ctx, sorted({i for g in grupos if g.tipo == "empresa" for i in g.ids})),
+                 "pessoa": _contagens_pessoas(ctx, sorted({i for g in grupos if g.tipo == "pessoa" for i in g.ids}))}
+    return [GrupoDuplicidade(tipo=g.tipo, ids=list(g.ids), motivo=g.motivo, forca=g.forca, registros=[
+        _cadastro_duplicado(ctx, g.tipo, cadastros[g.tipo][i], contagens[g.tipo][i]) for i in g.ids])
+        for g in grupos]
+
+
+@router.get("/qualidade/comparar", response_model=ComparacaoSaida)
+def qualidade_comparar(ctx: Ctx, tipo: TipoCadastro, principal_id: int, absorvido_id: int):
+    """Comparação lado a lado para "Revisar união": quais campos vazios do principal o outro pode completar."""
+    p = _cadastro(ctx, tipo, principal_id, "Cadastro principal")
+    a = _cadastro(ctx, tipo, absorvido_id, "Cadastro a unir")
+    campos = [c for c, _ in dom_q.CAMPOS_COMPARACAO[tipo]]
+    vp, va = {c: getattr(p, c) for c in campos}, {c: getattr(a, c) for c in campos}
+    completaveis = set(dom_q.campos_completaveis(tipo, vp, va))
+    cont = (_contagens_empresas if tipo == "empresa" else _contagens_pessoas)(ctx, [p.id, a.id])
+    return ComparacaoSaida(
+        tipo=tipo, principal=_cadastro_duplicado(ctx, tipo, p, cont[p.id]),
+        absorvido=_cadastro_duplicado(ctx, tipo, a, cont[a.id]), aviso=AVISO_UNIAO,
+        campos=[CampoComparado(campo=c, rotulo=r, principal=_texto_campo(ctx, c, vp[c]),
+                               absorvido=_texto_campo(ctx, c, va[c]), completavel=c in completaveis)
+                for c, r in dom_q.CAMPOS_COMPARACAO[tipo]])
+
+
+@router.post("/qualidade/unir", response_model=UnirSaida)
+def qualidade_unir(dados: UnirIn, ctx: Ctx):
+    """Une o absorvido no principal (todos os vínculos passam; o absorvido fica inativo com "unida em"). Grava o
+    histórico em `uniao_cadastro` e audita `cadastro.unir`. Não se desfaz pela tela."""
+    tipo = dados.tipo
+    principal = _cadastro(ctx, tipo, dados.principal_id, "Cadastro principal")
+    absorvido = _cadastro(ctx, tipo, dados.absorvido_id, "Cadastro a unir")
+    completar = dados.completar if dados.completar is not None else (None if dados.completar_vazios else [])
+    antes_p, antes_a = audit.snapshot(principal), audit.snapshot(absorvido)
+    r = servico.unir_cadastros(ctx.db, tipo, principal, absorvido, completar=completar)
+    if tipo == "empresa":
+        _propagar_endereco(ctx, principal)  # contatos que vieram do absorvido passam a usar o endereço do principal
+    resumo = {"movidos": r.movidos, "descartados": r.descartados, "completados": sorted(r.completados),
+              "absorvido_documento": absorvido.documento if tipo == "empresa" else absorvido.email}
+    u = UniaoCadastro(tipo=tipo, principal_id=principal.id, absorvido_id=absorvido.id,
+                      absorvido_nome=absorvido.nome[:200], resumo=resumo, usuario_id=ctx.usuario.id)
+    ctx.db.add(u)
+    ctx.db.flush()
+    texto = dom_q.resumo_uniao(r.movidos, r.descartados)
+    a, d = audit.diff(antes_p, audit.snapshot(principal))
+    ctx.auditar("cadastro.unir", tipo, principal.id,
+                descricao=f"“{absorvido.nome}” unido em “{principal.nome}” ({texto})",
+                antes=a, depois={**d, "uniao_id": u.id, "absorvido_id": absorvido.id, "vinculos_movidos": r.movidos,
+                                 "descartados": r.descartados})
+    a, d = audit.diff(antes_a, audit.snapshot(absorvido))
+    ctx.auditar("cadastro.unido", tipo, absorvido.id, descricao=f"Unido em “{principal.nome}”", antes=a, depois=d)
+    _commit(ctx, "Não foi possível unir os cadastros. Atualize a tela e tente de novo.")
+    total = sum(r.movidos.values())
+    return UnirSaida(uniao_id=u.id, resumo=r.movidos, uniao=_uniao_saida(ctx, u),
+                     mensagem=f"Cadastros unidos: {total} vínculo(s) passaram para “{principal.nome}”.")
+
+
+@router.post("/qualidade/manter-separados", response_model=dict)
+def qualidade_manter_separados(dados: ManterSeparadosIn, ctx: Ctx):
+    """Marca o par (`a_id`, `b_id`) — ou todos os pares entre `ids` — como "não são duplicados"."""
+    ids = sorted(set(dados.ids or []) | {i for i in (dados.a_id, dados.b_id) if i is not None})
+    if len(ids) < 2:
+        raise RegraViolada("Escolha dois cadastros diferentes para manter separados.")
+    modelo = Empresa if dados.tipo == "empresa" else Pessoa
+    if set(ctx.db.scalars(select(modelo.id).where(modelo.id.in_(ids)))) != set(ids):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cadastro não encontrado. Atualize a tela.")
+    ja = _ignorados(ctx, dados.tipo)
+    novos = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:] if (a, b) not in ja]
+    for a, b in novos:
+        ctx.db.add(DuplicidadeIgnorada(tipo=dados.tipo, a_id=a, b_id=b, usuario_id=ctx.usuario.id))
+    if novos:
+        ctx.auditar("cadastro.manter_separados", dados.tipo, ids[0],
+                    descricao=f"{len(ids)} cadastros marcados como não duplicados", depois={"ids": ids})
+    _commit(ctx)
+    return {"ok": True, "detail": "Cadastros mantidos separados: não aparecem mais como duplicidade."}
+
+
+@router.get("/qualidade/incompletos", response_model=list[PendenciaSaida])
+def qualidade_incompletos(ctx: Ctx):
+    return [PendenciaSaida(tipo=p.tipo, id=p.id, nome=p.nome, registro=p.nome, falta=p.falta, impacto=p.impacto,
+                           campo=p.campo, href=HREF_CADASTRO[p.tipo].format(p.id)) for p in _pendencias(ctx)]
+
+
+@router.get("/qualidade/vinculos", response_model=list[VinculoSaida])
+def qualidade_vinculos(ctx: Ctx):
+    def abrir(v: dom_q.Divergencia) -> str:
+        if v.tipo in HREF_REGISTRO:
+            return HREF_REGISTRO[v.tipo].format(v.id)
+        return f"/comercial/oportunidades?id={v.oportunidade_id}"  # contato: o vínculo se corrige na oportunidade
+
+    return [VinculoSaida(tipo=v.tipo, id=v.id, titulo=v.titulo, texto=v.texto, dica=v.dica,
+                         empresa_nome=v.empresa_nome, oportunidade_id=v.oportunidade_id,
+                         oportunidade_titulo=v.oportunidade_titulo,
+                         oportunidade_empresa_nome=v.oportunidade_empresa_nome, abrir_href=abrir(v),
+                         oportunidade_href=f"/comercial/oportunidades?id={v.oportunidade_id}")
+            for v in _divergencias(ctx)]
+
+
+@router.get("/qualidade/unioes", response_model=list[UniaoSaida])
+def qualidade_unioes(ctx: Ctx, tipo: TipoCadastro | None = None, limite: int = Query(200, ge=1, le=500)):
+    """Histórico das uniões confirmadas (mais recente primeiro)."""
+    q = select(UniaoCadastro)
+    if tipo:
+        q = q.where(UniaoCadastro.tipo == tipo)
+    return [_uniao_saida(ctx, u) for u in ctx.db.scalars(q.order_by(UniaoCadastro.id.desc()).limit(limite))]

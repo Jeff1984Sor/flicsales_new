@@ -12,9 +12,10 @@
  *  - `rotulo?: string`             eyebrow do registro acima do título (ex.: "OPORTUNIDADE / NEGOCIAÇÃO")
  *  - `eyebrow?: string`            cabeçalho fixo do painel (padrão vazio: não renderiza)
  *  - `rodape?: ReactNode`          barra fixa no fim (botões Salvar/Cancelar)
- *  - `largura?: number | "padrao" | "metade"`   px (padrão 470) ou "metade" = metade da tela, mínimo 560px
- *                                  (no celular ocupa a largura toda) — cadastros de empresa, fornecedor, oportunidade,
- *                                  atividade e proposta. Dentro dele, `<GradeDrawer>` põe os campos em 2 colunas.
+ *  - `largura?: number | "estreito" | "metade"`   PADRÃO "metade" = metade da tela, mínimo 560px (no celular ocupa
+ *                                  a largura toda) — todo detalhe e cadastro segue esse padrão. "estreito" (470px) ou
+ *                                  um número em px só para painéis pequenos (ex.: agenda). Dentro dele,
+ *                                  `<GradeDrawer>` põe os campos em 2 colunas.
  *  - `children`                    conteúdo (rolável)
  *
  * Exemplo:
@@ -54,7 +55,7 @@ export function Drawer({
   rotulo,
   eyebrow,
   rodape,
-  largura = 470,
+  largura = "metade",
   className,
   children,
 }: {
@@ -65,7 +66,7 @@ export function Drawer({
   rotulo?: string;
   eyebrow?: string;
   rodape?: React.ReactNode;
-  largura?: number | "padrao" | "metade";
+  largura?: number | "estreito" | "padrao" | "metade";
   className?: string;
   children?: React.ReactNode;
 }) {

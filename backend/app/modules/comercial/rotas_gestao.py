@@ -17,7 +17,11 @@ from app.domain.funil import ItemForecast, alem_do_limite, forecast_ponderado
 from app.domain.indicadores import FORMULAS, apuracao_meta, ciclo_mediano, conversao, ticket_medio
 from app.domain.modelo_proposta import nome_arquivo_pdf
 from app.domain.modelos_comunicacao import classificacoes_do_filtro
+from app.domain.oportunidade import sem_proxima_acao
+from app.domain.painel_comercial import UNIDADE_DO_INDICADOR, validar_unidade_meta
 from app.domain.proposta import exige_aprovacao_desconto, proxima_versao, validar_proposta
+from app.domain.variaveis_modelo import CampoCustomInfo
+from app.domain.variaveis_modelo import catalogo as catalogo_variaveis
 from app.modules.comercial import regras
 from app.modules.comercial import servico as sv
 from app.modules.comercial.models import (
@@ -34,20 +38,28 @@ from app.modules.comercial.models import (
     Proposta,
 )
 from app.modules.comercial.schemas import (
+    ComposicaoMetaOut,
+    ComposicaoOportunidade,
     DashboardOut,
+    DesempenhoFiltrosOut,
     DesempenhoOut,
+    EquipeFiltro,
     EvidenciasOut,
+    ForecastOportunidade,
     ForecastOut,
     IndicadorCalculado,
     IndicadorConfigAtualizar,
     IndicadorConfigCriar,
     IndicadorConfigOut,
+    MembroOut,
     MetaAtualizar,
     MetaCriar,
+    MetaDetalhe,
     MetaOut,
     ModeloAtualizar,
     ModeloCriar,
     ModeloOut,
+    OpcaoSimples,
     PlaybookAtualizar,
     PlaybookCriar,
     PlaybookOut,
@@ -59,11 +71,11 @@ from app.modules.comercial.schemas import (
     PropostaCriar,
     PropostaEnvioIn,
     PropostaOut,
+    VariaveisOut,
     VendedorDesempenho,
 )
 from app.modules.financeiro.models import Titulo
-from app.modules.financeiro.servico import recebiveis_da_oportunidade
-from app.modules.nucleo.models import CampoCustom, Pessoa, Produto
+from app.modules.nucleo.models import CampoCustom, Produto
 
 router = APIRouter(tags=["comercial · gestão"])
 
@@ -247,6 +259,7 @@ FORMULA_META = {
     "mrr_novo": "Σ valor recorrente mensal das oportunidades ganhas no período",
     "vendas_ganhas": "quantidade de oportunidades ganhas no período",
     "atividades_concluidas": "quantidade de atividades concluídas no período",
+    "taxa_conversao": "ganhas ÷ (ganhas + perdidas) no período, em %",
 }
 
 
@@ -254,8 +267,9 @@ def _membros_da_equipe(db, equipe_id: int) -> list[int]:
     return list(db.scalars(select(EquipeUsuario.usuario_id).where(EquipeUsuario.equipe_id == equipe_id)))
 
 
-def _apurar(db, m: Meta) -> Decimal:
-    """Pessoa: os registros dela. Equipe cadastrada: soma dos membros atuais. Equipe só em texto (legado): tudo."""
+def _apurar(db, m: Meta) -> tuple[Decimal, list[Oportunidade], set[int]]:
+    """(realizado, oportunidades que compõem o realizado, empresas dessas oportunidades/atividades).
+    Pessoa: os registros dela. Equipe cadastrada: soma dos membros atuais. Equipe só em texto (legado): tudo."""
     membros = _membros_da_equipe(db, m.equipe_id) if m.responsavel_tipo == "equipe" and m.equipe_id else None
     if m.indicador == "atividades_concluidas":
         q = select(Atividade).where(Atividade.status == "concluida")
@@ -263,38 +277,66 @@ def _apurar(db, m: Meta) -> Decimal:
             q = q.where(Atividade.responsavel_id == m.responsavel_id)
         elif membros is not None:
             q = q.where(Atividade.responsavel_id.in_(membros))
-        return Decimal(sum(1 for a in db.scalars(q) if sv.no_periodo(a.concluida_em, m.inicio, m.fim)))
-    q = select(Oportunidade).where(Oportunidade.resultado == "ganha", Oportunidade.ganha_em >= m.inicio,
-                                   Oportunidade.ganha_em <= m.fim)
-    if m.responsavel_tipo == "pessoa" and m.responsavel_id:
-        q = q.where(Oportunidade.responsavel_id == m.responsavel_id)
-    elif membros is not None:
-        q = q.where(Oportunidade.responsavel_id.in_(membros))
-    if m.funil_id:
-        q = q.where(Oportunidade.funil_id == m.funil_id)
-    ganhas = list(db.scalars(q))
+        ats = [a for a in db.scalars(q) if sv.no_periodo(a.concluida_em, m.inicio, m.fim)]
+        op_ids = {a.oportunidade_id for a in ats if a.oportunidade_id}
+        ops = list(db.scalars(select(Oportunidade).where(Oportunidade.id.in_(op_ids)))) if op_ids else []
+        return Decimal(len(ats)), ops, {a.empresa_id for a in ats if a.empresa_id}
+    def _filtrar(q):
+        if m.responsavel_tipo == "pessoa" and m.responsavel_id:
+            q = q.where(Oportunidade.responsavel_id == m.responsavel_id)
+        elif membros is not None:
+            q = q.where(Oportunidade.responsavel_id.in_(membros))
+        if m.funil_id:
+            q = q.where(Oportunidade.funil_id == m.funil_id)
+        return q
+    ganhas = list(db.scalars(_filtrar(select(Oportunidade).where(
+        Oportunidade.resultado == "ganha", Oportunidade.ganha_em >= m.inicio, Oportunidade.ganha_em <= m.fim))))
+    if m.indicador == "taxa_conversao":
+        perdidas = list(db.scalars(_filtrar(select(Oportunidade).where(
+            Oportunidade.resultado == "perdida", Oportunidade.perdida_em >= m.inicio,
+            Oportunidade.perdida_em <= m.fim))))
+        ops = ganhas + perdidas
+        return conversao(len(ganhas), len(perdidas)) or Decimal("0"), ops, {o.empresa_id for o in ops if o.empresa_id}
+    empresas = {o.empresa_id for o in ganhas if o.empresa_id}
     if m.indicador == "receita_unica_ganha":
-        return sv.soma(o.valor_unico for o in ganhas)
+        return sv.soma(o.valor_unico for o in ganhas), ganhas, empresas
     if m.indicador == "mrr_novo":
-        return sv.soma(o.valor_recorrente_mensal for o in ganhas)
-    return Decimal(len(ganhas))
+        return sv.soma(o.valor_recorrente_mensal for o in ganhas), ganhas, empresas
+    return Decimal(len(ganhas)), ganhas, empresas
 
 
-def _serializar_metas(db, ms: list[Meta]) -> list[MetaOut]:
+def _serializar_metas(db, ms: list[Meta], detalhe: bool = False) -> list[MetaOut]:
     users = sv.nomes_usuarios(db, (m.responsavel_id for m in ms))
     funis = sv.nomes_funis(db, (m.funil_id for m in ms))
     eids = {m.equipe_id for m in ms if m.equipe_id}
     equipes = dict(db.execute(select(Equipe.id, Equipe.nome).where(Equipe.id.in_(eids))).all()) if eids else {}
     out = []
     for m in ms:
-        realizado = _apurar(db, m)
+        realizado, ops, empresas = _apurar(db, m)
         formula = f"{FORMULA_META[m.indicador]} ÷ meta"
         if m.responsavel_tipo == "equipe" and m.equipe_id:
             formula = f"{FORMULA_META[m.indicador]} pelos membros da equipe ÷ meta"
-        out.append(MetaOut.model_validate(m).model_copy(update={
-            "responsavel_nome": users.get(m.responsavel_id), "funil_nome": funis.get(m.funil_id),
-            "equipe_nome": equipes.get(m.equipe_id) if m.equipe_id else m.equipe,
-            "realizado": realizado, "percentual": apuracao_meta(realizado, m.alvo), "formula": formula}))
+        campos = {"responsavel_nome": users.get(m.responsavel_id), "funil_nome": funis.get(m.funil_id),
+                  "equipe_nome": equipes.get(m.equipe_id) if m.equipe_id else m.equipe,
+                  "realizado": realizado, "percentual": apuracao_meta(realizado, m.alvo), "formula": formula,
+                  "unidade": UNIDADE_DO_INDICADOR.get(m.indicador, m.unidade or "moeda"), "oportunidades_qtd": len(ops), "empresas_qtd": len(empresas)}
+        if not detalhe:
+            out.append(MetaOut.model_validate(m).model_copy(update=campos))
+            continue
+        nomes_emp = sv.nomes_empresas(db, empresas | {o.empresa_id for o in ops})
+        nomes_resp = sv.nomes_usuarios(db, (o.responsavel_id for o in ops))
+        composicao = [ComposicaoOportunidade(
+            id=o.id, titulo=o.titulo, empresa_id=o.empresa_id, empresa_nome=nomes_emp.get(o.empresa_id),
+            responsavel_nome=nomes_resp.get(o.responsavel_id), resultado=o.resultado, valor_unico=o.valor_unico,
+            valor_recorrente_mensal=o.valor_recorrente_mensal,
+            valor=(o.valor_unico if m.indicador == "receita_unica_ganha" else o.valor_recorrente_mensal
+                   if m.indicador == "mrr_novo" else None),
+            data=o.ganha_em if o.resultado == "ganha" else o.perdida_em)
+            for o in sorted(ops, key=lambda o: (o.titulo.lower(), o.id))]
+        lista_emp = [OpcaoSimples(id=i, nome=nomes_emp[i]) for i in sorted(empresas, key=lambda i: nomes_emp.get(i, ""))
+                     if i in nomes_emp]
+        out.append(MetaDetalhe.model_validate(m).model_copy(update={**campos, "oportunidades": composicao,
+                                                                    "empresas": lista_emp}))
     return out
 
 
@@ -302,7 +344,7 @@ def _validar_meta(db, d: dict, *, equipe_legada: bool = False, equipe_atual: int
     regras.validar_meta(nome=d.get("nome"), responsavel_tipo=d.get("responsavel_tipo") or "pessoa",
                         responsavel_id=d.get("responsavel_id"), equipe=d.get("equipe"), inicio=d.get("inicio"),
                         fim=d.get("fim"), indicador=d.get("indicador"), alvo=d.get("alvo"),
-                        equipe_id=d.get("equipe_id"), equipe_legada=equipe_legada)
+                        equipe_id=d.get("equipe_id"), equipe_legada=equipe_legada, unidade=d.get("unidade"))
     if d.get("equipe_id") and d["equipe_id"] != equipe_atual:  # equipe nova/trocada precisa estar ativa
         e = db.get(Equipe, d["equipe_id"])
         if e is None or not e.ativo:
@@ -313,11 +355,35 @@ def _validar_meta(db, d: dict, *, equipe_legada: bool = False, equipe_atual: int
         raise RegraViolada("Responsável não encontrado ou inativo.")
 
 
+def _ids_visiveis_gestao(ctx: Ctx) -> set[int] | None:
+    """Metas, forecast e desempenho: escopo "equipes" (ver_todas_equipes) E "registros" (só meus registros).
+    None = vê todos; senão o conjunto de usuários (ele + membros das equipes que gere)."""
+    equipes = ctx.usuarios_visiveis("equipes")
+    registros = ctx.usuarios_visiveis("registros")
+    if equipes is None:
+        return registros
+    return equipes if registros is None else equipes & registros
+
+
+def _equipes_do_usuario(ctx: Ctx) -> set[int]:
+    """Equipes ativas que ele gere ou de que participa."""
+    uid = ctx.usuario.id
+    lideradas = set(ctx.db.scalars(select(Equipe.id).where(Equipe.lider_id == uid, Equipe.ativo.is_(True))))
+    membro = set(ctx.db.scalars(select(EquipeUsuario.equipe_id).join(Equipe, Equipe.id == EquipeUsuario.equipe_id)
+                                .where(EquipeUsuario.usuario_id == uid, Equipe.ativo.is_(True))))
+    return lideradas | membro
+
+
 def _metas_visiveis(ctx: Ctx):
+    """Sem restrição: todas. "Só meus registros" (vendo todas as equipes): as suas, as dos membros que gere e as de
+    equipe. Sem "ver todas as equipes": as suas, as dos membros que gere e as das equipes que gere ou integra."""
     q = select(Meta)
-    if ctx.somente_meus_registros():
-        q = q.where(or_(Meta.responsavel_id == ctx.usuario.id, Meta.responsavel_tipo == "equipe"))
-    return q
+    ids = _ids_visiveis_gestao(ctx)
+    if ids is None:
+        return q
+    if ctx.usuarios_visiveis("equipes") is None:
+        return q.where(or_(Meta.responsavel_id.in_(ids), Meta.responsavel_tipo == "equipe"))
+    return q.where(or_(Meta.responsavel_id.in_(ids), Meta.equipe_id.in_(_equipes_do_usuario(ctx) or {0})))
 
 
 @router.get("/metas", response_model=list[MetaOut])
@@ -332,9 +398,17 @@ def _obter_meta(ctx: Ctx, meta_id: int) -> Meta:
     return m
 
 
-@router.get("/metas/{meta_id}", response_model=MetaOut)
+@router.get("/metas/{meta_id}", response_model=MetaDetalhe)
 def obter_meta(meta_id: int, ctx: Ctx):
-    return _serializar_metas(ctx.db, [_obter_meta(ctx, meta_id)])[0]
+    """Meta + composição do realizado (oportunidades e empresas, para a lista ao abrir)."""
+    return _serializar_metas(ctx.db, [_obter_meta(ctx, meta_id)], detalhe=True)[0]
+
+
+@router.get("/metas/{meta_id}/composicao", response_model=ComposicaoMetaOut)
+def composicao_meta(meta_id: int, ctx: Ctx):
+    """Oportunidades e empresas que compuseram o realizado (lista ao abrir as colunas Oportunidade/Empresa)."""
+    d = _serializar_metas(ctx.db, [_obter_meta(ctx, meta_id)], detalhe=True)[0]
+    return ComposicaoMetaOut(oportunidades=d.oportunidades, empresas=d.empresas)
 
 
 @router.post("/metas", response_model=MetaOut, status_code=201)
@@ -346,6 +420,7 @@ def criar_meta(dados: MetaCriar, ctx: Ctx):
     else:
         d["equipe"], d["equipe_id"] = None, None
     _validar_meta(ctx.db, d)
+    d["unidade"] = validar_unidade_meta(d["indicador"], d.get("unidade"), d["alvo"])
     m = Meta(**d)
     ctx.db.add(m)
     ctx.db.flush()
@@ -358,8 +433,11 @@ def criar_meta(dados: MetaCriar, ctx: Ctx):
 def atualizar_meta(meta_id: int, dados: MetaAtualizar, ctx: Ctx):
     m = _obter_meta(ctx, meta_id)
     antes = audit.snapshot(m)
+    enviados = dados.model_dump(exclude_unset=True)
     d = {**{k: getattr(m, k) for k in ("nome", "responsavel_tipo", "responsavel_id", "equipe", "equipe_id", "inicio",
-                                       "fim", "indicador", "alvo", "funil_id")}, **dados.model_dump(exclude_unset=True)}
+                                       "fim", "indicador", "alvo", "funil_id")}, **enviados}
+    # unidade: a enviada; sem ela, a do indicador (metas anteriores à 0010 ficaram com "moeda" por padrão)
+    d["unidade"] = enviados.get("unidade")
     # texto de equipe só continua valendo na meta antiga que ainda não escolheu uma equipe cadastrada
     legada = bool(m.equipe and not m.equipe_id) and d.get("equipe") == m.equipe
     if d["responsavel_tipo"] == "equipe":
@@ -369,6 +447,7 @@ def atualizar_meta(meta_id: int, dados: MetaAtualizar, ctx: Ctx):
     else:
         d["equipe"], d["equipe_id"] = None, None
     _validar_meta(ctx.db, d, equipe_legada=legada, equipe_atual=m.equipe_id)
+    d["unidade"] = validar_unidade_meta(d["indicador"], d.get("unidade"), d["alvo"])
     for k, v in d.items():
         setattr(m, k, v)
     a, dd = audit.diff(antes, audit.snapshot(m))
@@ -380,7 +459,10 @@ def atualizar_meta(meta_id: int, dados: MetaAtualizar, ctx: Ctx):
 @router.get("/forecast", response_model=ForecastOut)
 def forecast(ctx: Ctx, funil_id: int | None = None):
     """Projeção por parâmetros (probabilidade da etapa), sem previsão estatística e sem compor o caixa."""
-    q = ctx.filtrar_meus(select(Oportunidade).where(Oportunidade.resultado == "aberta"), Oportunidade.responsavel_id)
+    q = select(Oportunidade).where(Oportunidade.resultado == "aberta")
+    ids = _ids_visiveis_gestao(ctx)
+    if ids is not None:
+        q = q.where(Oportunidade.responsavel_id.in_(ids))
     if funil_id:
         q = q.where(Oportunidade.funil_id == funil_id)
     abertas = list(ctx.db.scalars(q))
@@ -405,8 +487,25 @@ def forecast(ctx: Ctx, funil_id: int | None = None):
         formulas={"pipeline_aberto": "Σ valor único das oportunidades abertas (exclui ganhos e perdas)",
                   "ponderado": FORMULAS["forecast_ponderado"],
                   "mrr_potencial": "Σ valor recorrente mensal das abertas (separado do valor único)",
-                  "sem_previsao": "abertas sem data de previsão de fechamento"},
-        limite="Projeção comercial por parâmetros, sem previsão estatística e sem compor o caixa.")
+                  "sem_previsao": "abertas sem data de previsão de fechamento",
+                  "valor_contrato": "valor único + valor recorrente mensal × vigência (meses)"},
+        limite="Projeção comercial por parâmetros, sem previsão estatística e sem compor o caixa.",
+        oportunidades=_tabela_forecast(ctx.db, abertas, etapas))
+
+
+def _tabela_forecast(db, abertas: list[Oportunidade], etapas: dict) -> list[ForecastOportunidade]:
+    """Abertas por previsão de fechamento (as sem data no fim), depois título."""
+    emps = sv.nomes_empresas(db, (o.empresa_id for o in abertas))
+    users = sv.nomes_usuarios(db, (o.responsavel_id for o in abertas))
+    ordem = sorted(abertas, key=lambda o: (o.previsao_fechamento is None, o.previsao_fechamento or date.min,
+                                           o.titulo.lower(), o.id))
+    return [ForecastOportunidade(
+        id=o.id, titulo=o.titulo, empresa_id=o.empresa_id, empresa_nome=emps.get(o.empresa_id),
+        previsao_fechamento=o.previsao_fechamento, valor_recorrente=o.valor_recorrente or ZERO,
+        frequencia=o.frequencia, valor_recorrente_mensal=o.valor_recorrente_mensal or ZERO,
+        valor_contrato=sv.valor_contrato_de(o), responsavel_id=o.responsavel_id,
+        responsavel_nome=users.get(o.responsavel_id),
+        etapa_nome=etapas[o.etapa_id].nome if o.etapa_id in etapas else None) for o in ordem]
 
 
 # ================================================================================================ desempenho
@@ -418,20 +517,88 @@ def _periodo(inicio: date | None, fim: date | None) -> tuple[date, date]:
     return inicio, fim
 
 
-def _ops_escopo(ctx: Ctx, funil_id: int | None, usuario_id: int | None = None) -> list[Oportunidade]:
-    q = ctx.filtrar_meus(select(Oportunidade), Oportunidade.responsavel_id)
+def _ops_escopo(ctx: Ctx, funil_id: int | None, usuario_id: int | None = None,
+                usuarios: set[int] | None = None, gestao: bool = False) -> list[Oportunidade]:
+    """`gestao=True` (desempenho): escopo de registros E de equipes; senão só o de registros (dashboards)."""
+    if gestao:
+        q = select(Oportunidade)
+        ids = _ids_visiveis_gestao(ctx)
+        if ids is not None:
+            q = q.where(Oportunidade.responsavel_id.in_(ids))
+    else:
+        q = ctx.filtrar_meus(select(Oportunidade), Oportunidade.responsavel_id)
     if funil_id:
         q = q.where(Oportunidade.funil_id == funil_id)
     if usuario_id:
         q = q.where(Oportunidade.responsavel_id == usuario_id)
+    if usuarios is not None:
+        q = q.where(Oportunidade.responsavel_id.in_(usuarios or {0}))
     return list(ctx.db.scalars(q))
 
 
+def _equipes_visiveis(ctx: Ctx) -> tuple[bool, list[Equipe]]:
+    """(todas, equipes ativas visíveis): todas para admin/ver_todas_equipes; senão as que ele gere."""
+    todas = ctx.usuarios_visiveis("equipes") is None
+    q = select(Equipe).where(Equipe.ativo.is_(True))
+    if not todas:
+        q = q.where(Equipe.lider_id == ctx.usuario.id)
+    return todas, list(ctx.db.scalars(q.order_by(Equipe.nome)))
+
+
+def _membros_por_equipe(db, equipe_ids: list[int]) -> dict[int, list[int]]:
+    out: dict[int, list[int]] = {i: [] for i in equipe_ids}
+    if equipe_ids:
+        for eid, uid in db.execute(select(EquipeUsuario.equipe_id, EquipeUsuario.usuario_id).where(
+                EquipeUsuario.equipe_id.in_(equipe_ids))):
+            out[eid].append(uid)
+    return out
+
+
+@router.get("/desempenho/filtros", response_model=DesempenhoFiltrosOut)
+def filtros_desempenho(ctx: Ctx):
+    """Equipes (com gestor e membros) e responsáveis que a pessoa pode filtrar. Gestor de UMA equipe (sem ver todas):
+    `equipe_padrao_id` = ela."""
+    db = ctx.db
+    todas, equipes = _equipes_visiveis(ctx)
+    membros = _membros_por_equipe(db, [e.id for e in equipes])
+    ids_usuarios = {u for ms in membros.values() for u in ms} | {e.lider_id for e in equipes if e.lider_id}
+    visiveis = _ids_visiveis_gestao(ctx)
+    q = select(Usuario.id, Usuario.nome).where(Usuario.ativo.is_(True))
+    if visiveis is not None:
+        q = q.where(Usuario.id.in_(visiveis))
+    responsaveis = [MembroOut(id=i, nome=n) for i, n in db.execute(q.order_by(Usuario.nome))]
+    nomes = sv.nomes_usuarios(db, ids_usuarios)
+    lista = [EquipeFiltro(
+        id=e.id, nome=e.nome, gestor_id=e.lider_id, gestor_nome=nomes.get(e.lider_id),
+        membros=sorted([MembroOut(id=u, nome=nomes[u]) for u in set(membros[e.id]) if u in nomes],
+                       key=lambda m: m.nome.lower())) for e in equipes]
+    lideradas = [e for e in equipes if e.lider_id == ctx.usuario.id]
+    padrao = lideradas[0].id if not todas and len(lideradas) == 1 else None
+    return DesempenhoFiltrosOut(todas=todas, equipes=lista, responsaveis=responsaveis, equipe_padrao_id=padrao)
+
+
+def _usuarios_do_filtro(ctx: Ctx, equipe_id: int | None, responsavel_id: int | None) -> set[int] | None:
+    """Conjunto de responsáveis do filtro (None = sem filtro). Equipe fora do alcance = 404."""
+    alvo: set[int] | None = None
+    if equipe_id is not None:
+        todas, equipes = _equipes_visiveis(ctx)
+        e = next((x for x in equipes if x.id == equipe_id), None)
+        if e is None:
+            raise HTTPException(404, "Equipe não encontrada.")
+        alvo = set(_membros_da_equipe(ctx.db, e.id)) | ({e.lider_id} if e.lider_id else set())
+    if responsavel_id is not None:
+        alvo = {responsavel_id} if alvo is None else alvo & {responsavel_id}
+    return alvo
+
+
 @router.get("/desempenho", response_model=DesempenhoOut)
-def desempenho(ctx: Ctx, inicio: date | None = None, fim: date | None = None, funil_id: int | None = None):
-    """Indicadores calculados em código, com fórmula visível. Sem ranking: vendedores em ordem alfabética."""
+def desempenho(ctx: Ctx, inicio: date | None = None, fim: date | None = None, funil_id: int | None = None,
+               equipe_id: int | None = None, responsavel_id: int | None = None):
+    """Indicadores calculados em código, com fórmula visível. Sem ranking: vendedores em ordem alfabética.
+    Filtros `equipe_id` (gestor + membros) e `responsavel_id`; escopo de registros e de equipes."""
     inicio, fim = _periodo(inicio, fim)
-    ops = _ops_escopo(ctx, funil_id)
+    ops = _ops_escopo(ctx, funil_id, usuarios=_usuarios_do_filtro(ctx, equipe_id, responsavel_id), gestao=True)
+    pendentes = sv.atividades_pendentes_por_oportunidade(ctx.db, [o.id for o in ops if o.resultado == "aberta"])
     ganhas = [o for o in ops if o.resultado == "ganha" and sv.no_periodo(o.ganha_em, inicio, fim)]
     perdidas = [o for o in ops if o.resultado == "perdida" and sv.no_periodo(o.perdida_em, inicio, fim)]
     receita = sv.soma(o.valor_unico for o in ganhas)
@@ -446,10 +613,11 @@ def desempenho(ctx: Ctx, inicio: date | None = None, fim: date | None = None, fu
         vendedores.append(VendedorDesempenho(
             usuario_id=uid, nome=nome, ganhas=len(g), perdidas=len(p), encerradas=len(g) + len(p),
             conversao=conversao(len(g), len(p)), receita=sv.soma(o.valor_unico for o in g),
-            sem_proxima_acao=sum(1 for o in ops if o.responsavel_id == uid and o.resultado == "aberta"
-                                 and not (o.proxima_acao or "").strip())))
+            sem_proxima_acao=sum(1 for o in ops if o.responsavel_id == uid and sem_proxima_acao(
+                resultado=o.resultado, atividades_pendentes=pendentes.get(o.id, 0)))))
     return DesempenhoOut(
-        inicio=inicio, fim=fim, encerradas=len(ganhas) + len(perdidas),
+        inicio=inicio, fim=fim, encerradas=len(ganhas) + len(perdidas), equipe_id=equipe_id,
+        responsavel_id=responsavel_id,
         conversao=IndicadorCalculado(valor=conv, detalhe=f"{len(ganhas)} ganhas / {len(ganhas) + len(perdidas)} encerradas",
                                      formula=FORMULAS["conversao"]),
         receita_ganha=IndicadorCalculado(valor=receita, detalhe="Valores únicos no período",
@@ -468,19 +636,22 @@ def desempenho(ctx: Ctx, inicio: date | None = None, fim: date | None = None, fu
 def evidencias(ctx: Ctx, usuario_id: int, inicio: date | None = None, fim: date | None = None,
                funil_id: int | None = None):
     """As oportunidades e atividades que sustentam os números de uma pessoa (Ver evidências)."""
-    if ctx.somente_meus_registros() and usuario_id != ctx.usuario.id:
+    visiveis = _ids_visiveis_gestao(ctx)
+    if visiveis is not None and usuario_id not in visiveis:
         raise HTTPException(404, "Pessoa não encontrada.")
     u = ctx.db.get(Usuario, usuario_id)
     if u is None:
         raise HTTPException(404, "Pessoa não encontrada.")
     inicio, fim = _periodo(inicio, fim)
     ref = sv.hoje()
-    ops = _ops_escopo(ctx, funil_id, usuario_id)
+    ops = _ops_escopo(ctx, funil_id, usuario_id, gestao=True)
     etapas = {e.id: e for e in ctx.db.scalars(select(Etapa))}
     ganhas = [o for o in ops if o.resultado == "ganha" and sv.no_periodo(o.ganha_em, inicio, fim)]
     perdidas = [o for o in ops if o.resultado == "perdida" and sv.no_periodo(o.perdida_em, inicio, fim)]
     abertas = [o for o in ops if o.resultado == "aberta"]
-    sem_prox = [o for o in abertas if not (o.proxima_acao or "").strip()]
+    pendentes = sv.atividades_pendentes_por_oportunidade(ctx.db, [o.id for o in abertas])
+    sem_prox = [o for o in abertas if sem_proxima_acao(resultado=o.resultado,
+                                                       atividades_pendentes=pendentes.get(o.id, 0))]
     alem = [o for o in abertas if o.etapa_id in etapas
             and alem_do_limite(o.entrou_etapa_em, etapas[o.etapa_id].limite_dias, ref)]
     atrasadas = list(ctx.db.scalars(select(Atividade).where(
@@ -494,7 +665,8 @@ def evidencias(ctx: Ctx, usuario_id: int, inicio: date | None = None, fim: date 
         sem_proxima_acao=ser(sem_prox), alem_do_limite=ser(alem),
         atividades_atrasadas=sv.serializar_atividades(ctx.db, atrasadas, ref), gargalo=gargalo, acao_sugerida=acao,
         limites=["Fontes: oportunidades e atividades registradas no FlicSales.",
-                 "Falta de próxima ação indica lacuna no registro; não prova ausência de contato com o cliente.",
+                 "Sem próxima ação = sem atividade pendente vinculada; indica lacuna no registro, não prova "
+                 "ausência de contato com o cliente.",
                  "Análise de qualidade de comunicação exige conteúdo autorizado."])
 
 
@@ -692,6 +864,20 @@ def listar_modelos(ctx: Ctx, q: str | None = None, canal: str | None = None, fin
     return [_modelo_out(m) for m in ctx.db.scalars(consulta.order_by(ModeloComunicacao.nome))]
 
 
+@router.get("/modelos/variaveis", response_model=VariaveisOut)
+def variaveis_modelos(ctx: Ctx):
+    """Painel "Variáveis": Geral, Oportunidade, Empresa, Pessoas (contatos) e Produtos e serviços, cada um com os
+    campos padrões (catálogo de Campos de dados) e os campos personalizados não arquivados."""
+    customs = [CampoCustomInfo(objeto=c.objeto, slug=c.slug, nome=c.nome) for c in ctx.db.scalars(
+        select(CampoCustom).where(CampoCustom.arquivado.is_(False)).order_by(CampoCustom.objeto, CampoCustom.ordem,
+                                                                              CampoCustom.id))]
+    return VariaveisOut(**catalogo_variaveis(customs), observacoes=[
+        "{{assinatura.padrao}} usa a assinatura padrão da organização (Identidade); sem ela, a do usuário que envia.",
+        "Produtos e serviços: o primeiro item das condições comerciais da oportunidade.",
+        "O e-mail já leva a assinatura de quem envia ao final: use as variáveis de assinatura só se quiser repeti-la.",
+        "Variável sem valor fica como está no texto para você completar antes de enviar."])
+
+
 @router.get("/modelos/{modelo_id}", response_model=ModeloOut)
 def obter_modelo(modelo_id: int, ctx: Ctx):
     return _modelo_out(sv.obter(ctx, ModeloComunicacao, modelo_id, "Modelo não encontrado.", responsavel=None))
@@ -699,9 +885,8 @@ def obter_modelo(modelo_id: int, ctx: Ctx):
 
 @router.post("/modelos", response_model=ModeloOut, status_code=201)
 def criar_modelo(dados: ModeloCriar, ctx: Ctx):
-    regras.validar_modelo(nome=dados.nome, canal=dados.canal, finalidade=dados.finalidade, conteudo=dados.conteudo,
-                          status=dados.status)
-    m = ModeloComunicacao(**dados.model_dump())
+    regras.validar_modelo(nome=dados.nome, canal=dados.canal, finalidade=dados.finalidade, conteudo=dados.conteudo)
+    m = ModeloComunicacao(**dados.model_dump(exclude={"status"}), status="revisado")  # parte 4: status não é usado
     ctx.db.add(m)
     ctx.db.flush()
     ctx.auditar("modelo.criar", "modelo_comunicacao", m.id, descricao=m.nome, depois=audit.snapshot(m))
@@ -713,10 +898,11 @@ def criar_modelo(dados: ModeloCriar, ctx: Ctx):
 def atualizar_modelo(modelo_id: int, dados: ModeloAtualizar, ctx: Ctx):
     m = sv.obter(ctx, ModeloComunicacao, modelo_id, "Modelo não encontrado.", responsavel=None)
     antes = audit.snapshot(m)
-    d = {k: v for k, v in dados.model_dump(exclude_unset=True).items() if v is not None or k == "assunto"}
-    final = {**{k: getattr(m, k) for k in ("nome", "canal", "finalidade", "conteudo", "status")}, **d}
+    d = {k: v for k, v in dados.model_dump(exclude_unset=True, exclude={"status"}).items()
+         if v is not None or k == "assunto"}  # parte 4: status aceito e ignorado
+    final = {**{k: getattr(m, k) for k in ("nome", "canal", "finalidade", "conteudo")}, **d}
     regras.validar_modelo(nome=final["nome"], canal=final["canal"], finalidade=final["finalidade"],
-                          conteudo=final["conteudo"], status=final["status"])
+                          conteudo=final["conteudo"])
     for k, v in d.items():
         setattr(m, k, v)
     a, dd = audit.diff(antes, audit.snapshot(m))
@@ -727,22 +913,12 @@ def atualizar_modelo(modelo_id: int, dados: ModeloAtualizar, ctx: Ctx):
 
 @router.post("/modelos/{modelo_id}/previa", response_model=PreviaModeloOut)
 def previa_modelo(modelo_id: int, dados: PreviaModeloIn, ctx: Ctx):
-    """Preenche as variáveis com os dados de uma oportunidade. Não envia nada."""
+    """Preenche as variáveis (todas as do painel Variáveis + as antigas) com os dados do usuário e, se informada, da
+    oportunidade. Não envia nada. Usada também pelo "Selecionar modelo" do e-mail no card da oportunidade."""
     m = sv.obter(ctx, ModeloComunicacao, modelo_id, "Modelo não encontrado.", responsavel=None)
-    valores: dict[str, str | None] = {}
-    if dados.oportunidade_id:
-        op = sv.conferir_oportunidade_vinculo(ctx, dados.oportunidade_id)
-        valores["oportunidade.titulo"] = op.titulo
-        valores["empresa.nome"] = sv.nomes_empresas(ctx.db, [op.empresa_id]).get(op.empresa_id)
-        if op.contato_id:
-            p = ctx.db.get(Pessoa, op.contato_id)
-            valores["contato.nome"] = p.nome if p else None
-        titulos = recebiveis_da_oportunidade(ctx.db, op.id) if ctx.pode("financeiro.titulos.ver") else []
-        if titulos:
-            valores["titulo.valor"] = formatar_brl(titulos[0].valor_original or ZERO)
-            valores["titulo.vencimento"] = titulos[0].vencimento.strftime("%d/%m/%Y")
-        for chave, v in (op.campos_custom or {}).items():
-            valores[f"oportunidade.{chave}"] = None if v is None else str(v)
+    op = sv.conferir_oportunidade_vinculo(ctx, dados.oportunidade_id) if dados.oportunidade_id else None
+    valores = sv.variaveis_modelo(ctx.db, usuario=ctx.usuario, op=op,
+                                  incluir_titulos=ctx.pode("financeiro.titulos.ver"))
     assunto, falta_a = regras.renderizar_modelo(m.assunto, valores) if m.assunto else (None, [])
     conteudo, falta_c = regras.renderizar_modelo(m.conteudo, valores)
     return PreviaModeloOut(assunto=assunto, conteudo=conteudo, faltando=list(dict.fromkeys(falta_a + falta_c)),

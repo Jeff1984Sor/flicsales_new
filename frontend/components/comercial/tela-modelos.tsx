@@ -11,9 +11,12 @@
  *
  * Backend: `GET /comercial/modelos?classificacao=a,b` (filtro opcional; sem ele, todas). O filtro também é aplicado aqui,
  * para a tela já sair certa enquanto o servidor não publicar a coluna (modelo sem classificação = comercial).
+ * Sem status: todo modelo salvo fica pronto para uso. O botão "Variáveis" abre o painel `PainelVariaveis`
+ * (`GET /comercial/modelos/variaveis`): Geral, Oportunidade, Empresa, Pessoas (Contatos) e Produtos e serviços, cada um com
+ * campos padrões e personalizados; clicar copia a variável.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Loader2, Mail } from "lucide-react";
+import { Braces, Copy, Loader2, Mail } from "lucide-react";
 import { useState } from "react";
 
 import { BarraFiltros } from "@/components/flic/barra-filtros";
@@ -38,11 +41,31 @@ import {
   type FinalidadeModelo,
   type ModeloComunicacao,
   type PreviaModelo,
+  type VariaveisModelos,
 } from "@/lib/tipos-comercial";
 
 import { lerForm, nulo, useInvalidarComercial, useOpcoes } from "./dados";
 
-const VARIAVEIS = ["{{empresa.nome}}", "{{contato.nome}}", "{{oportunidade.titulo}}", "{{titulo.valor}}", "{{titulo.vencimento}}"];
+/** Sem a rota de variáveis no servidor: as variáveis básicas que o renderizador sempre aceitou. */
+const VARIAVEIS_BASICAS: VariaveisModelos = {
+  grupos: [
+    {
+      nome: "Geral",
+      secoes: [
+        {
+          nome: "Campos padrões",
+          variaveis: [
+            { chave: "usuario.nome", rotulo: "Usuário" },
+            { chave: "responsavel.nome", rotulo: "Responsável da oportunidade" },
+          ],
+        },
+      ],
+    },
+    { nome: "Oportunidade", secoes: [{ nome: "Campos padrões", variaveis: [{ chave: "oportunidade.titulo", rotulo: "Título" }] }] },
+    { nome: "Empresa", secoes: [{ nome: "Campos padrões", variaveis: [{ chave: "empresa.nome", rotulo: "Nome" }] }] },
+    { nome: "Pessoas (Contatos)", secoes: [{ nome: "Campos padrões", variaveis: [{ chave: "contato.nome", rotulo: "Nome" }] }] },
+  ],
+};
 const rotuloCanal = (c: string) => CANAIS_MODELO.find((x) => x.valor === c)?.rotulo ?? c;
 const rotuloFinalidade = (c: string) => FINALIDADES_MODELO.find((x) => x.valor === c)?.rotulo ?? c;
 const classificacaoDe = (m: ModeloComunicacao): ClassificacaoModelo => m.classificacao ?? "comercial";
@@ -67,6 +90,7 @@ export function TelaModelos({
   const [classe, setClasse] = useState<ClassificacaoModelo | "todas">("todas");
   const [form, setForm] = useState<{ aberto: boolean; m: ModeloComunicacao | null }>({ aberto: false, m: null });
   const [previa, setPrevia] = useState<ModeloComunicacao | null>(null);
+  const [variaveis, setVariaveis] = useState(false);
   useAtalhoNovo(() => editar && setForm({ aberto: true, m: null }));
 
   const { data, isPending } = useQuery({
@@ -91,6 +115,11 @@ export function TelaModelos({
       celula: (m) => (
         <>
           <strong>{m.nome}</strong>
+          {!m.ativo && (
+            <Etiqueta className="ml-1.5" tom="amber">
+              Inativo
+            </Etiqueta>
+          )}
           <p className="text-muted">{m.assunto ?? "Sem assunto"}</p>
         </>
       ),
@@ -101,16 +130,6 @@ export function TelaModelos({
       id: "classe",
       titulo: "Classificação",
       celula: (m) => <Etiqueta tom={TOM_CLASSIFICACAO[classificacaoDe(m)]}>{rotuloClassificacao(classificacaoDe(m))}</Etiqueta>,
-    },
-    {
-      id: "status",
-      titulo: "Status",
-      celula: (m) => (
-        <div className="flex gap-1">
-          <Etiqueta tom={m.status === "revisado" ? "green" : "neutra"}>{m.status === "revisado" ? "Revisado" : "Rascunho"}</Etiqueta>
-          {!m.ativo && <Etiqueta tom="amber">Inativo</Etiqueta>}
-        </div>
-      ),
     },
     {
       id: "cmd",
@@ -131,18 +150,27 @@ export function TelaModelos({
   ];
 
   const botaoNovo = editar ? <Button onClick={() => setForm({ aberto: true, m: null })}>+ Novo registro</Button> : undefined;
+  const botaoVariaveis = (
+    <Button variant="outline" onClick={() => setVariaveis(true)}>
+      <Braces /> Variáveis
+    </Button>
+  );
 
   return (
     <>
       {embutida ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted">Mensagens revisadas, com variáveis do registro. Nada é enviado daqui.</p>
-          {botaoNovo}
+          <p className="text-sm text-muted">Mensagens com variáveis do registro. Nada é enviado daqui.</p>
+          <div className="flex flex-wrap gap-2">
+            {botaoVariaveis}
+            {botaoNovo}
+          </div>
         </div>
       ) : (
         <PageHeader
           titulo="Modelos de e-mail"
-          descricao="Roteiros e mensagens revisados, com variáveis do registro. Nada é enviado daqui."
+          descricao="Roteiros e mensagens com variáveis do registro. Nada é enviado daqui."
+          acoes={botaoVariaveis}
           acao={botaoNovo}
         />
       )}
@@ -158,7 +186,7 @@ export function TelaModelos({
             { titulo: "Finalidade", valor: (m: ModeloComunicacao) => rotuloFinalidade(m.finalidade) },
             { titulo: "Classificação", valor: (m: ModeloComunicacao) => rotuloClassificacao(classificacaoDe(m)) },
             { titulo: "Assunto", valor: (m: ModeloComunicacao) => m.assunto ?? "" },
-            { titulo: "Status", valor: (m: ModeloComunicacao) => m.status },
+            { titulo: "Ativo", valor: (m: ModeloComunicacao) => (m.ativo ? "Sim" : "Não") },
           ],
         }}
       >
@@ -199,12 +227,14 @@ export function TelaModelos({
             classificacoes={classificacoes}
             classificacaoPadrao={classificacaoPadrao ?? classificacoes[0] ?? "comercial"}
             onFechar={() => setForm({ aberto: false, m: null })}
+            onVariaveis={() => setVariaveis(true)}
           />
         )}
       </Drawer>
       <Drawer aberto={!!previa} onFechar={() => setPrevia(null)} titulo={previa ? `Prévia · ${previa.nome}` : undefined}>
         {previa && <Previa key={previa.id} m={previa} />}
       </Drawer>
+      <PainelVariaveis aberto={variaveis} onFechar={() => setVariaveis(false)} />
     </>
   );
 }
@@ -215,12 +245,14 @@ function FormModelo({
   classificacoes,
   classificacaoPadrao,
   onFechar,
+  onVariaveis,
 }: {
   m: ModeloComunicacao | null;
   editar: boolean;
   classificacoes: ClassificacaoModelo[];
   classificacaoPadrao: ClassificacaoModelo;
   onFechar: () => void;
+  onVariaveis: () => void;
 }) {
   const invalidar = useInvalidarComercial();
   const atual = m ? classificacaoDe(m) : classificacaoPadrao;
@@ -256,7 +288,6 @@ function FormModelo({
           classificacao: f.classificacao as ClassificacaoModelo,
           assunto: nulo(f.assunto),
           conteudo: f.conteudo,
-          status: f.status,
         });
       }}
     >
@@ -294,14 +325,19 @@ function FormModelo({
         <CampoDrawer rotulo="Assunto">
           <Input name="assunto" defaultValue={m?.assunto ?? ""} maxLength={200} />
         </CampoDrawer>
-        <CampoDrawer rotulo="Conteúdo / roteiro" obrigatorio dica={`Variáveis: ${VARIAVEIS.join(", ")} e campos personalizados compatíveis com o objeto.`}>
+        <CampoDrawer
+          rotulo="Conteúdo / roteiro"
+          obrigatorio
+          dica={
+            <>
+              Use variáveis como {"{{contato.nome}}"} ou {"{{empresa.nome}}"}.{" "}
+              <button type="button" className="font-semibold text-primary hover:underline" onClick={onVariaveis}>
+                Ver todas as variáveis
+              </button>
+            </>
+          }
+        >
           <Textarea name="conteudo" required rows={7} defaultValue={m?.conteudo ?? "Olá, {{contato.nome}}! "} />
-        </CampoDrawer>
-        <CampoDrawer rotulo="Status" obrigatorio>
-          <NativeSelect name="status" defaultValue={m?.status ?? "rascunho"}>
-            <option value="rascunho">Rascunho</option>
-            <option value="revisado">Revisado</option>
-          </NativeSelect>
         </CampoDrawer>
       </fieldset>
       {m && m.variaveis.length > 0 && <p className="mt-3 text-xs text-muted">Variáveis usadas: {m.variaveis.map((v) => `{{${v}}}`).join(", ")}</p>}
@@ -362,5 +398,76 @@ function Previa({ m }: { m: ModeloComunicacao }) {
       )}
       <p className="mt-4 text-xs text-muted">Prévia para revisão. Nenhuma mensagem é enviada.</p>
     </>
+  );
+}
+
+/** Painel "Variáveis": lista organizada por objeto (campos padrões e personalizados); clicar copia a variável. */
+export function PainelVariaveis({ aberto, onFechar }: { aberto: boolean; onFechar: () => void }) {
+  const { data, isPending, isError } = useQuery({
+    queryKey: ["comercial", "modelos", "variaveis"],
+    queryFn: () => api.get<VariaveisModelos>("/comercial/modelos/variaveis"),
+    enabled: aberto,
+    staleTime: 5 * 60_000,
+    retry: false,
+    meta: { silencioso: true },
+  });
+  const v = data ?? (isError ? VARIAVEIS_BASICAS : null);
+
+  async function copiar(chave: string) {
+    const texto = `{{${chave}}}`;
+    try {
+      await navigator.clipboard.writeText(texto);
+      notificar(`Copiado: ${texto}`);
+    } catch {
+      notificar(`Copie manualmente: ${texto}`);
+    }
+  }
+
+  return (
+    <Drawer aberto={aberto} onFechar={onFechar} largura="estreito" rotulo="MODELOS DE E-MAIL" titulo="Variáveis" descricao="Clique para copiar e cole no assunto ou no conteúdo.">
+      {isPending && !v ? (
+        <p className="text-sm text-muted">Carregando variáveis…</p>
+      ) : (
+        <div className="space-y-5">
+          {(v?.grupos ?? []).map((g) => (
+            <section key={g.nome}>
+              <h3 className="text-sm font-bold">{g.nome}</h3>
+              {g.secoes.map((sec) => (
+                <div key={sec.nome} className="mt-2">
+                  <p className="eyebrow">{sec.nome}</p>
+                  {sec.variaveis.length === 0 ? (
+                    <p className="mt-1 text-xs text-muted">Nenhum campo.</p>
+                  ) : (
+                    <ul className="mt-1 divide-y divide-line rounded-[8px] border border-line">
+                      {sec.variaveis.map((x) => (
+                        <li key={x.chave}>
+                          <button
+                            type="button"
+                            onClick={() => copiar(x.chave)}
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-subtle"
+                            title="Copiar"
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate">{x.rotulo}</span>
+                              <code className="num block truncate text-xs text-muted">{`{{${x.chave}}}`}</code>
+                            </span>
+                            <Copy className="size-3.5 shrink-0 text-muted" aria-hidden />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </section>
+          ))}
+          {(v?.observacoes?.length ? v.observacoes : ["Assinatura padrão: a da organização; se não houver, a do usuário.", "Produto: o primeiro item das condições comerciais da oportunidade."]).map((t) => (
+            <p key={t} className="text-xs text-muted">
+              {t}
+            </p>
+          ))}
+        </div>
+      )}
+    </Drawer>
   );
 }

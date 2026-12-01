@@ -134,7 +134,9 @@ class AutomacaoIn(BaseModel):
     tipo_atividade: str | None = Field(default=None, max_length=10)
     responsavel_regra: str | None = Field(default=None, max_length=60)
     destinatario: str | None = Field(default=None, max_length=200)
-    conteudo: str = Field(min_length=1, max_length=4000)
+    # texto livre / instrução; vazio quando a ação "Enviar e-mail" usa `modelo_id`
+    conteudo: str = Field(default="", max_length=4000)
+    modelo_id: int | None = None  # parte 4: modelo de e-mail (GET /orquestracao/automacoes/modelos-email)
     revisar_condicoes: bool = True
 
 
@@ -153,6 +155,7 @@ class AutomacaoPatch(BaseModel):
     responsavel_regra: str | None = Field(default=None, max_length=60)
     destinatario: str | None = Field(default=None, max_length=200)
     conteudo: str | None = Field(default=None, max_length=4000)
+    modelo_id: int | None = None  # null = sem modelo (volta para o texto livre de `conteudo`)
     revisar_condicoes: bool | None = None
 
 
@@ -175,6 +178,8 @@ class AutomacaoOut(BaseModel):
     responsavel_regra: str | None
     destinatario: str | None
     conteudo: str
+    modelo_id: int | None = None  # modelo de e-mail da ação "Enviar e-mail"
+    modelo_nome: str | None = None
     revisar_condicoes: bool
     estado: str
     ativada_em: datetime | None

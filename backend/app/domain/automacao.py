@@ -165,6 +165,7 @@ class Configuracao:
     tipo_atividade: str | None = None
     responsavel_regra: str | None = None
     destinatario: str | None = None
+    modelo_id: int | None = None  # 0010: modelo de e-mail da ação "Enviar e-mail"
 
 
 def _limpo(v: str | None) -> str | None:
@@ -200,7 +201,9 @@ def validar_configuracao(c: Configuracao) -> Configuracao:
     if c.acao not in ACOES:
         raise RegraViolada("Ação inválida.")
     c.conteudo = (c.conteudo or "").strip()
-    if not c.conteudo:
+    if c.modelo_id is not None and c.acao != "enviar_email":
+        c.modelo_id = None  # trocou a ação: o modelo de e-mail deixa de valer
+    if not c.conteudo and c.modelo_id is None:
         raise RegraViolada("Informe o modelo ou a instrução da automação.")
     c.campo, c.valor_esperado = _limpo(c.campo), _limpo(c.valor_esperado)
     c.operador = _limpo(c.operador)
@@ -237,6 +240,29 @@ def validar_configuracao(c: Configuracao) -> Configuracao:
     if c.area != "comercial":
         c.funil_id = c.etapa_destino_id = None
     return c
+
+
+# ---------------------------------------------------------------------------------------------- modelo de e-mail
+# Parte 4 (§2.9): a ação "Enviar e-mail" usa um MODELO de e-mail (`automacao.modelo_id`, modelo_comunicacao canal
+# e-mail). O motor carrega o modelo NA HORA: edições do modelo valem para as próximas execuções.
+
+
+def validar_modelo_email(acao: str, canal: str | None, ativo: bool) -> None:
+    """O modelo escolhido precisa ser de e-mail, estar ativo e a ação precisa ser "Enviar e-mail"."""
+    if acao != "enviar_email":
+        raise RegraViolada("Modelo de e-mail só vale para a ação Enviar e-mail.")
+    if canal is None:
+        raise RegraViolada("Modelo de e-mail não encontrado. Escolha outro modelo.")
+    if canal != "email":
+        raise RegraViolada("Escolha um modelo do canal e-mail.")
+    if not ativo:
+        raise RegraViolada("Este modelo de e-mail está inativo. Escolha um modelo ativo.")
+
+
+def texto_do_modelo(assunto: str | None, conteudo: str, variaveis: dict[str, str]) -> str:
+    """Assunto + corpo do modelo já com as variáveis do registro."""
+    corpo = renderizar(conteudo, variaveis)
+    return f"Assunto: {renderizar(assunto, variaveis)}\n\n{corpo}" if assunto else corpo
 
 
 def validar_ativacao(acao: str, canais_conectados: set[str]) -> None:

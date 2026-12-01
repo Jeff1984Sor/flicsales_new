@@ -7,6 +7,7 @@ POST /comercial/oportunidades/{id}/proposta-automatica → comercial.propostas.e
 
 import json
 import logging
+from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import select
@@ -14,6 +15,7 @@ from sqlalchemy import select
 from app.core import audit, ia
 from app.core.deps import Ctx
 from app.domain import RegraViolada
+from app.domain import condicoes as dom_condicoes
 from app.domain import modelo_proposta as dom
 from app.domain.dinheiro import formatar_brl
 from app.domain.proposta import validar_proposta
@@ -177,7 +179,9 @@ def _responsavel(ctx: Ctx, responsavel_da_oportunidade: int) -> int:
 @router.post("/oportunidades/{oportunidade_id}/proposta-automatica", response_model=PropostaOut, status_code=201)
 def proposta_automatica(oportunidade_id: int, dados: PropostaAutomaticaIn, ctx: Ctx):
     """Proposta em RASCUNHO a partir da oportunidade: valores do produto/oportunidade (cadastro), versão seguinte,
-    validade e condição do modelo. `usar_ia` redige o escopo; sem IA, segue com o cadastro e devolve `aviso`."""
+    validade e condição do modelo. `usar_ia` redige o escopo; sem IA, segue com o cadastro e devolve `aviso`.
+    Parte 4: com condições comerciais (itens), copia os itens para `proposta.itens` (quantidade 1, preço unitário =
+    Σ itens, desconto 0, total = Σ itens, mensalidade adicional = valor recorrente mensal); o PDF lista os itens."""
     db = ctx.db
     op = sv.obter_oportunidade(ctx, oportunidade_id)
     if op.empresa_id is None:
@@ -203,6 +207,14 @@ def proposta_automatica(oportunidade_id: int, dados: PropostaAutomaticaIn, ctx: 
         oportunidade_titulo=op.titulo, necessidade=op.necessidade, valor_unico=op.valor_unico,
         valor_recorrente_mensal=op.valor_recorrente_mensal, produto=base, validade_dias=modelo.validade_dias,
         condicao_padrao=modelo.condicao_padrao, versoes=_versoes(db, op.id), hoje=sv.hoje())
+    itens = sv.itens_da_oportunidade(db, op.id)
+    if itens:  # parte 4: proposta das condições comerciais (cópia dos itens; total = Σ itens)
+        copia, soma = dom_condicoes.itens_para_proposta([{
+            "descricao": i.descricao, "quantidade": i.quantidade, "preco_unitario": i.preco_unitario,
+            "desconto_pct": i.desconto_pct, "justificativa_desconto": i.justificativa_desconto,
+            "recorrente": i.recorrente, "frequencia": i.frequencia, "total": i.total} for i in itens])
+        campos.update(itens=copia, quantidade=Decimal("1"), preco_unitario=soma, desconto_pct=Decimal("0"),
+                      mensalidade_adicional=op.valor_recorrente_mensal or Decimal("0"))
     aviso = None
     if dados.usar_ia:
         escopo, aviso = _escopo_com_ia(ctx, op, produto)

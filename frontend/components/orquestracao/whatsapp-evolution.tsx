@@ -63,7 +63,7 @@ export function DetalheWhatsApp({ integracao, onFechar }: { integracao: Integrac
   const semRota = cfg.error instanceof ApiError && cfg.error.status === 404;
 
   return (
-    <Drawer aberto onFechar={onFechar} rotulo={`INTEGRAÇÃO / ${integracao.grupo}`} titulo={integracao.nome} descricao="API do WhatsApp no seu servidor (Evolution)." largura={560}>
+    <Drawer aberto onFechar={onFechar} rotulo={`INTEGRAÇÃO / ${integracao.grupo}`} titulo={integracao.nome} descricao="API do WhatsApp no seu servidor (Evolution).">
       <div className="rounded-[9px] bg-subtle p-[18px] text-[13px]">
         <h3 className="mb-2 text-sm font-bold">Antes de conectar</h3>
         <ul className="list-disc space-y-1 pl-5">

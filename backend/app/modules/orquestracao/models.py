@@ -33,6 +33,8 @@ class Automacao(Base, Timestamped):
     responsavel_regra: Mapped[str | None] = mapped_column(String(60))  # ex.: "responsavel_do_registro"
     destinatario: Mapped[str | None] = mapped_column(String(200))
     conteudo: Mapped[str] = mapped_column(Text)
+    # 0010: modelo de e-mail usado pela ação enviar_email (assunto e corpo renderizados na hora do envio)
+    modelo_id: Mapped[int | None] = mapped_column(ForeignKey("modelo_comunicacao.id"))
     revisar_condicoes: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     estado: Mapped[str] = mapped_column(String(10), default="rascunho", server_default="rascunho")
     # 0002: eventos anteriores à (última) ativação não disparam; o motor só olha para frente

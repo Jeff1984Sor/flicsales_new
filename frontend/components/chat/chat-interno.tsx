@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Chat interno (aba padrão da tela Comercial › Chat interno): lista de conversas à esquerda (busca, não lidas,
- * "+ Nova conversa") e a conversa aberta à direita. No celular mostra uma coisa de cada vez.
- * `abas` é o seletor de abas da tela, mostrado logo abaixo do cabeçalho.
+ * Chat interno (rota `/chat`, item "Chat interno" de todos os módulos): lista de conversas à esquerda (busca, não
+ * lidas, "+ Nova conversa") e a conversa aberta à direita. No celular mostra uma coisa de cada vez.
+ * `abas` (opcional) aparece logo abaixo do cabeçalho. Fora desta tela, as conversas abrem no messenger flutuante.
  */
 import { MessagesSquare, Search, Users } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -141,7 +141,7 @@ export function ChatInterno({ abas }: { abas?: React.ReactNode }) {
   );
 }
 
-function ItemConversa({ c, ativa, onClick }: { c: ConversaChat; ativa: boolean; onClick: () => void }) {
+export function ItemConversa({ c, ativa, onClick }: { c: ConversaChat; ativa: boolean; onClick: () => void }) {
   const nome = nomeConversa(c);
   const um = c.ultima_mensagem;
   return (

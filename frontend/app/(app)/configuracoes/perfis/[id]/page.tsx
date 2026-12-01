@@ -61,16 +61,29 @@ interface Form {
   cor: string;
   administrador: boolean;
   somente_meus_registros: boolean;
+  ver_atividades_outros: boolean;
+  ver_todas_equipes: boolean;
   permissoes: string[];
 }
 
-const vazio = (): Form => ({ nome: "", descricao: "", cor: CORES_PERFIL[1], administrador: false, somente_meus_registros: false, permissoes: [] });
+const vazio = (): Form => ({
+  nome: "",
+  descricao: "",
+  cor: CORES_PERFIL[1],
+  administrador: false,
+  somente_meus_registros: false,
+  ver_atividades_outros: true,
+  ver_todas_equipes: true,
+  permissoes: [],
+});
 const dePerfil = (p: PerfilAcessoOut): Form => ({
   nome: p.nome,
   descricao: p.descricao ?? "",
   cor: p.cor ?? COR_PADRAO,
   administrador: p.administrador,
   somente_meus_registros: !!p.somente_meus_registros,
+  ver_atividades_outros: p.ver_atividades_outros ?? true,
+  ver_todas_equipes: p.ver_todas_equipes ?? true,
   permissoes: [...p.permissoes].sort(),
 });
 const chave = (f: Form) => JSON.stringify({ ...f, nome: f.nome.trim(), descricao: f.descricao.trim(), permissoes: [...f.permissoes].sort() });
@@ -119,6 +132,36 @@ function Cartao({ icone: I, titulo, acao, children, className }: { icone: React.
 }
 
 /** Pessoas com este perfil, com troca rápida de perfil e inclusão de quem está em outro. */
+/** Opção de visão do perfil (ao lado de "Somente os próprios registros"); administrador ignora. */
+function OpcaoVisao({
+  id,
+  titulo,
+  texto,
+  ligado,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  titulo: string;
+  texto: string;
+  ligado: boolean;
+  disabled: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className={cn("flex cursor-pointer items-center gap-3 rounded-xl border p-3", ligado && !disabled ? "border-brand/50 bg-brand/6" : "bg-background/50", disabled && "cursor-not-allowed opacity-60")}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{titulo}</span>
+        <span className="block text-xs text-muted-foreground">{texto}</span>
+      </span>
+      <Switch id={id} checked={ligado} disabled={disabled} onCheckedChange={onChange} />
+    </label>
+  );
+}
+
 function UsuariosDoPerfil({ perfil }: { perfil: PerfilAcessoOut }) {
   const qc = useQueryClient();
   const { pode, usuario: eu } = useAuth();
@@ -281,6 +324,9 @@ export default function PerfilEditorPage() {
         cor: f.cor,
         administrador: f.administrador,
         somente_meus_registros: !f.administrador && f.somente_meus_registros,
+        // administrador ignora as duas (vê tudo)
+        ver_atividades_outros: f.administrador || f.ver_atividades_outros,
+        ver_todas_equipes: f.administrador || f.ver_todas_equipes,
         permissoes: f.administrador ? [] : f.permissoes,
       };
       return pid ? api.put<PerfilAcessoOut>(`/config/perfis/${pid}`, body) : api.post<PerfilAcessoOut>("/config/perfis", body);
@@ -496,6 +542,22 @@ export default function PerfilEditorPage() {
                 </span>
                 <Switch id="perfil-proprias" checked={f.somente_meus_registros && !f.administrador} disabled={f.administrador || !editar} onCheckedChange={(v) => set("somente_meus_registros", v)} />
               </label>
+              <OpcaoVisao
+                id="perfil-atividades"
+                titulo="Ver atividades de outros responsáveis"
+                texto="Desligado: vê só as próprias atividades e as dos membros das equipes que gere."
+                ligado={f.administrador || f.ver_atividades_outros}
+                disabled={f.administrador || !editar}
+                onChange={(v) => set("ver_atividades_outros", v)}
+              />
+              <OpcaoVisao
+                id="perfil-equipes"
+                titulo="Ver metas, forecast e desempenho de todas as pessoas e equipes"
+                texto="Desligado: vê só os próprios números e os das equipes que gere."
+                ligado={f.administrador || f.ver_todas_equipes}
+                disabled={f.administrador || !editar}
+                onChange={(v) => set("ver_todas_equipes", v)}
+              />
             </fieldset>
           </Cartao>
 

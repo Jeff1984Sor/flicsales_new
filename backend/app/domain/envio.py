@@ -10,7 +10,7 @@ WhatsApp (11/2026): `normalizar_whatsapp` (dígitos com DDI 55), `validar_mensag
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from app.domain import RegraViolada
@@ -43,6 +43,7 @@ class Mensagem:
     cc: list[str]
     assunto: str
     corpo: str
+    bcc: list[str] = field(default_factory=list)  # cópia oculta (parte 4): só entra na lista de entrega
 
 
 def _lista(valores: list[str] | None) -> list[str]:
@@ -57,14 +58,15 @@ def _lista(valores: list[str] | None) -> list[str]:
 
 
 def validar_mensagem(*, para: list[str] | None, cc: list[str] | None, assunto: str | None,
-                     corpo: str | None) -> Mensagem:
-    """Para ≥ 1, e-mails válidos (minúsculos, sem repetir; quem está em "Para" sai do "Cc"), máx. 20 no total;
-    assunto e corpo obrigatórios."""
+                     corpo: str | None, bcc: list[str] | None = None) -> Mensagem:
+    """Para ≥ 1, e-mails válidos (minúsculos, sem repetir; quem está em "Para" sai do "Cc", e quem está em "Para"/"Cc"
+    sai do "Cco"), máx. 20 no total; assunto e corpo obrigatórios."""
     p = _lista(para)
     if not p:
         raise RegraViolada("Informe ao menos um destinatário em “Para”.")
     c = [e for e in _lista(cc) if e not in p]
-    if len(p) + len(c) > MAX_DESTINATARIOS:
+    b = [e for e in _lista(bcc) if e not in p and e not in c]
+    if len(p) + len(c) + len(b) > MAX_DESTINATARIOS:
         raise RegraViolada(f"Envie para no máximo {MAX_DESTINATARIOS} destinatários por vez.")
     a = " ".join(str(assunto or "").split())
     if not a:
@@ -74,7 +76,7 @@ def validar_mensagem(*, para: list[str] | None, cc: list[str] | None, assunto: s
     texto = str(corpo or "").strip()
     if not texto:
         raise RegraViolada("Escreva a mensagem do e-mail.")
-    return Mensagem(para=p, cc=c, assunto=a, corpo=texto)
+    return Mensagem(para=p, cc=c, assunto=a, corpo=texto, bcc=b)
 
 
 def destinatarios_bloqueados(destinatarios: list[str], contatos: list[Contato]) -> list[tuple[str, str]]:
@@ -115,6 +117,8 @@ def conteudo_comunicacao(m: Mensagem) -> str:
     cabecalho = f"Para: {', '.join(m.para)}"
     if m.cc:
         cabecalho += f"\nCc: {', '.join(m.cc)}"
+    if m.bcc:
+        cabecalho += f"\nCco: {', '.join(m.bcc)}"
     return f"{cabecalho}\n\n{m.corpo}"
 
 

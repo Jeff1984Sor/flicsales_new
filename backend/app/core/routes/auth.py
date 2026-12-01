@@ -89,7 +89,10 @@ def me_out(u: Usuario) -> UsuarioMe:
         "organizacao": organizacao_info(),
         "foto_url": foto_url(u), "assinatura_imagem_url": assinatura_imagem_url(u), "administrador": u.administrador, "permissoes": sorted(u.permissoes),
         "perfil_acesso_nome": u.perfil_acesso.nome if u.perfil_acesso else None,
-        "somente_meus_registros": bool(u.perfil_acesso and not u.administrador and u.perfil_acesso.somente_meus_registros)})
+        "somente_meus_registros": bool(u.perfil_acesso and not u.administrador and u.perfil_acesso.somente_meus_registros),
+        # 0010: o que o perfil enxerga dos outros (administrador vê tudo)
+        "ver_atividades_outros": bool(not u.perfil_acesso or u.administrador or u.perfil_acesso.ver_atividades_outros),
+        "ver_todas_equipes": bool(not u.perfil_acesso or u.administrador or u.perfil_acesso.ver_todas_equipes)})
 
 
 def _tokens(db, u: Usuario) -> TokenOut:

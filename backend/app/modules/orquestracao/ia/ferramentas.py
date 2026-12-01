@@ -91,6 +91,9 @@ def _oportunidades(ctx, foco: Foco | None, c: Coleta) -> None:
     etapas = {e.id: e for e in ctx.db.scalars(select(Etapa).where(Etapa.id.in_({o.etapa_id for o in opps if o.etapa_id})))}
     emp = _empresas(ctx, {o.empresa_id for o in opps})
     itens = []
+    from app.modules.comercial import servico as sv_comercial
+
+    pendentes = sv_comercial.atividades_pendentes_por_oportunidade(ctx.db, [o.id for o in opps])
     for o in opps:
         etapa = etapas.get(o.etapa_id)
         itens.append({
@@ -100,18 +103,19 @@ def _oportunidades(ctx, foco: Foco | None, c: Coleta) -> None:
             "probabilidade_etapa": etapa.probabilidade if etapa else None,
             "dias_na_etapa": dias_na_etapa(o.entrou_etapa_em, c.hoje) if o.entrou_etapa_em else None,
             "limite_dias_etapa": etapa.limite_dias if etapa else None,
-            "proxima_acao": o.proxima_acao, "proxima_acao_prazo": o.proxima_acao_prazo,
+            "atividades_pendentes": pendentes.get(o.id, 0),
             "previsao_fechamento": o.previsao_fechamento, "necessidade": o.necessidade, "decisor": o.decisor,
             "campos_personalizados": o.campos_custom or {}, "motivo_perda": o.motivo_perda,
         })
         c.oportunidades.append(lei.OportunidadeResumo(
             o.id, o.titulo, emp.get(o.empresa_id), etapa.nome if etapa else None, o.valor_unico, o.proxima_acao,
-            o.entrou_etapa_em, etapa.limite_dias if etapa else None, o.resultado))
+            o.entrou_etapa_em, etapa.limite_dias if etapa else None, o.resultado,
+            atividade_pendente=pendentes.get(o.id, 0) > 0))
     c.dados["oportunidades"] = itens
 
 
 def _atividades(ctx, foco: Foco | None, c: Coleta) -> None:
-    q = ctx.filtrar_meus(select(Atividade), Atividade.responsavel_id)
+    q = ctx.filtrar_meus(select(Atividade), Atividade.responsavel_id, visao="atividades")
     if foco and foco.atividade_id:
         q = q.where(Atividade.id == foco.atividade_id)
     elif foco and foco.oportunidade_id:

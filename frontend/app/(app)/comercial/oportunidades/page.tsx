@@ -21,7 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { data } from "@/lib/format";
-import type { Oportunidade } from "@/lib/tipos-comercial";
+import { interesseDe, type Oportunidade, rotuloInteresse } from "@/lib/tipos-comercial";
 
 export default function OportunidadesPage() {
   return (
@@ -161,14 +161,16 @@ function TelaOportunidades() {
             <CartaoKanban
               etiqueta={
                 <span className="flex flex-wrap gap-1">
-                  {o.interesse && <Etiqueta tom={o.interesse === "Alto" ? "green" : "neutra"}>{o.interesse} interesse</Etiqueta>}
+                  {interesseDe(o.interesse) && (
+                    <Etiqueta tom={interesseDe(o.interesse) === "alto" ? "green" : "neutra"}>Interesse {rotuloInteresse(o.interesse).toLowerCase()}</Etiqueta>
+                  )}
                   {o.alem_do_limite && <Etiqueta tom="amber">{o.dias_na_etapa} dias na etapa</Etiqueta>}
                 </span>
               }
               titulo={o.titulo}
               subtitulo={o.empresa_nome ?? "Empresa a definir"}
               valor={<Dinheiro valor={o.valor_unico} />}
-              rodape={`${o.responsavel_nome ?? ""} · ${o.proxima_acao ?? "Próxima ação a definir"}`}
+              rodape={`${o.responsavel_nome ?? ""} · ${o.previsao_fechamento ? `Previsão ${data(o.previsao_fechamento)}` : "Sem previsão de fechamento"}`}
             />
           )}
         />

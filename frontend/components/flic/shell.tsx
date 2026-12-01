@@ -8,7 +8,8 @@
  *    "● Ambiente de demonstração" (fora de prod)
  *  - Breadcrumb `Workspace / Módulo / Tela` + data de hoje
  *  - Atalhos: Alt+N → evento `flic:novo` (cada tela decide) · `/` → busca · Esc → fecha o drawer (no próprio Drawer)
- *  - A aba de módulo lembra a última tela visitada naquele módulo (localStorage)
+ *  - A aba de módulo lembra a última tela visitada naquele módulo (localStorage); `/chat` fica no módulo atual
+ *  - Messenger flutuante do Chat interno no rodapé, à esquerda da área de conteúdo
  *  - Bloqueio leve por permissão: rota com `recurso` sem "<recurso>.ver" mostra <SemAcesso/> (o servidor já recusa os dados)
  */
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,6 +19,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { Messenger } from "@/components/chat/messenger";
 import { SeloNaoLidas } from "@/components/chat/selo-nao-lidas";
 import {
   DropdownMenu,
@@ -39,7 +41,7 @@ import { AssistenteDrawer } from "./assistente-drawer";
 import { FlicLogo } from "./brand";
 import { CommandPalette } from "./command-palette";
 import { abrirAssistente, abrirPaleta, digitando, dispararNovo } from "./eventos";
-import { MODULOS, ativo, gruposVisiveis, itemDaRota, moduloDaRota, moduloPorId, type Modulo, type ModuloId, type NavItem } from "./nav";
+import { MODULOS, ROTAS_SEM_MODULO, ativo, gruposVisiveis, itemDaRota, moduloDaRota, moduloPorId, type Modulo, type ModuloId, type NavItem } from "./nav";
 import { SemAcesso } from "./sem-acesso";
 import { TrocarSenhaDialog } from "./trocar-senha-dialog";
 import { UserAvatar } from "./user-avatar";
@@ -55,6 +57,19 @@ function lerUltima(m: ModuloId): string | null {
 }
 
 const nada = () => () => {};
+
+/** Último módulo em que o usuário estava (rotas de qualquer módulo, como `/chat`, mantêm a lateral nele). */
+const CHAVE_MODULO = "flic:modulo-atual";
+const IDS_MODULO: ModuloId[] = ["comercial", "financeiro", "nucleo", "assistente"];
+function lerModuloAnterior(): ModuloId {
+  try {
+    const v = sessionStorage.getItem(CHAVE_MODULO);
+    return IDS_MODULO.find((m) => m === v) ?? "comercial";
+  } catch {
+    return "comercial";
+  }
+}
+const semModulo = (p: string) => ROTAS_SEM_MODULO.some((r) => p === r || p.startsWith(`${r}/`));
 
 /** Data de hoje (fuso de negócio) — só no cliente, para não divergir da renderização do servidor. */
 function useHoje() {
@@ -318,15 +333,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { podeVer } = useAuth();
   const [trocarSenha, setTrocarSenha] = useState(false);
   const modulosVisiveis = MODULOS.filter((m) => gruposVisiveis(m, podeVer).length > 0);
-  const moduloId = moduloDaRota(pathname);
+  const anterior = useSyncExternalStore(nada, lerModuloAnterior, () => "comercial" as ModuloId);
+  const moduloId = moduloDaRota(pathname, anterior);
   const modulo = moduloPorId(moduloId);
-  const rota = itemDaRota(pathname);
+  const rota = itemDaRota(pathname, moduloId);
   const bloqueada = !!rota?.recurso && !podeVer(rota.recurso);
-  const telaDoModulo = rota && rota.modulo === moduloId ? pathname : undefined;
+  const telaDoModulo = rota && rota.modulo === moduloId && !semModulo(pathname) ? pathname : undefined;
 
-  // a aba de módulo lembra a última tela de cada módulo
+  // a aba de módulo lembra a última tela de cada módulo (e a sessão lembra o módulo, para as rotas de qualquer módulo)
   useEffect(() => {
     try {
+      if (semModulo(pathname)) return;
+      sessionStorage.setItem(CHAVE_MODULO, moduloId);
       if (rota && rota.modulo === moduloId) localStorage.setItem(CHAVE_ULTIMA(moduloId), pathname);
     } catch {
       /* preferência visual */
@@ -394,6 +412,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <CommandPalette />
       <AssistenteDrawer />
+      <Messenger />
       <TrocarSenhaDialog open={trocarSenha} onOpenChange={setTrocarSenha} />
     </>
   );

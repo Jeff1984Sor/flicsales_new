@@ -16,8 +16,19 @@ export function usePerfisAcesso(enabled = true) {
   return useQuery({ queryKey: ["perfis"], queryFn: () => api.get<PerfilAcessoOut[]>("/config/perfis"), enabled, staleTime: 60_000 });
 }
 
+/** Rótulos da tela que mudaram depois do catálogo do servidor (o id da permissão continua o mesmo). */
+const ROTULOS_RECURSO: Record<string, string> = { "nucleo.campos": "Campos de dados" };
+
 export function useCatalogo() {
-  return useQuery({ queryKey: ["perfis", "catalogo"], queryFn: () => api.get<CatalogoPermissoes>("/config/perfis/catalogo"), staleTime: Infinity });
+  return useQuery({
+    queryKey: ["perfis", "catalogo"],
+    queryFn: () => api.get<CatalogoPermissoes>("/config/perfis/catalogo"),
+    select: (c): CatalogoPermissoes => ({
+      ...c,
+      grupos: c.grupos.map((g) => ({ ...g, recursos: g.recursos.map((r) => ({ ...r, nome: ROTULOS_RECURSO[r.id] ?? r.nome })) })),
+    }),
+    staleTime: Infinity,
+  });
 }
 
 /** Total de permissões do catálogo ("recurso.acao"). */

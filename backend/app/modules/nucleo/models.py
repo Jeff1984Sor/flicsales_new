@@ -32,7 +32,7 @@ from sqlalchemy import (
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db import Base, Timestamped, UtcDateTime
+from app.core.db import Base, Timestamped, UtcDateTime, agora
 from app.domain import contatos
 from app.domain.cadastro import PAPEIS_EMPRESA, chave_de_nome
 from app.modules.base import Dinheiro
@@ -65,6 +65,7 @@ class Empresa(EnderecoMixin, Base, Timestamped):
     nome_fantasia: Mapped[str | None] = mapped_column(String(200))
     segmento: Mapped[str | None] = mapped_column(String(100))
     porte: Mapped[str | None] = mapped_column(String(30))
+    tamanho: Mapped[str | None] = mapped_column(String(60))  # 0010: texto livre ao lado do porte
     site: Mapped[str | None] = mapped_column(String(300))
     email_financeiro: Mapped[str | None] = mapped_column(String(200))
     telefone: Mapped[str | None] = mapped_column(String(30))
@@ -81,6 +82,8 @@ class Empresa(EnderecoMixin, Base, Timestamped):
     categoria_padrao_id: Mapped[int | None] = mapped_column(ForeignKey("categoria.id"))
     condicao_habitual: Mapped[str | None] = mapped_column(String(200))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # 0010 (Qualidade de dados): empresa absorvida por uma união → aponta para a principal e sai das listas
+    unida_em_id: Mapped[int | None] = mapped_column(ForeignKey("empresa.id"))
     # dados da Receita (migração 0004): gravados só por POST /empresas/{id}/cnpj/aplicar (sempre sobrescreve);
     # não são editáveis pelo formulário, pela planilha nem pela IA
     cnae_principal: Mapped[str | None] = mapped_column(String(300))
@@ -116,7 +119,11 @@ class Pessoa(EnderecoMixin, Base, Timestamped):
     cargo: Mapped[str | None] = mapped_column(String(120))  # papel na compra
     email: Mapped[str | None] = mapped_column(String(200))
     telefone: Mapped[str | None] = mapped_column(String(30))
+    whatsapp_nome: Mapped[str | None] = mapped_column(String(120))  # 0010: nome do usuário no WhatsApp
+    # 0010: a tela não pede mais responsável para o contato (coluna mantida para os registros antigos)
     responsavel_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"), index=True)
+    # 0010 (Qualidade de dados): pessoa absorvida por uma união
+    unida_em_id: Mapped[int | None] = mapped_column(ForeignKey("pessoa.id"))
     canal_preferido: Mapped[str | None] = mapped_column(String(15))  # email | ligacao | whatsapp
     observacoes: Mapped[str | None] = mapped_column(Text)
     campos_custom: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -264,11 +271,11 @@ class CampoPadraoConfig(Base, Timestamped):
 
 
 class OpcaoLista(Base, Timestamped):
-    """Opções da Governança de ajustes (segmento e porte da empresa, motivo de perda). Nada se exclui: inativa."""
+    """Opções da Governança de ajustes (segmento, porte e origem da empresa, motivo de perda). Nada se exclui: inativa."""
 
     __tablename__ = "opcao_lista"
     __table_args__ = (
-        CheckConstraint("tipo IN ('segmento', 'porte', 'motivo_perda')", name="tipo"),
+        CheckConstraint("tipo IN ('segmento', 'porte', 'motivo_perda', 'origem')", name="tipo"),
         UniqueConstraint("tipo", "nome", name="uq_opcao_lista_tipo_nome"),
     )
 
@@ -310,3 +317,34 @@ class EmpresaAnexo(Base, Timestamped):
     caminho: Mapped[str] = mapped_column(String(300))
     enviado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
+class UniaoCadastro(Base):
+    """Qualidade de dados (0010): união confirmada de dois cadastros (empresa ou pessoa). Os vínculos do absorvido
+    passam para o principal; o absorvido fica inativo com `unida_em_id`. Nada se apaga. `resumo` guarda quantos
+    vínculos foram movidos por tabela e o nome/documento do absorvido."""
+
+    __tablename__ = "uniao_cadastro"
+    __table_args__ = (CheckConstraint("tipo IN ('empresa', 'pessoa')", name="tipo"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    principal_id: Mapped[int] = mapped_column(Integer)
+    absorvido_id: Mapped[int] = mapped_column(Integer)
+    absorvido_nome: Mapped[str] = mapped_column(String(200))
+    resumo: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    criado_em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora)
+
+
+class DuplicidadeIgnorada(Base):
+    """Qualidade de dados (0010): par marcado como "Manter separados" (some da lista de duplicidades). a_id < b_id."""
+
+    __tablename__ = "duplicidade_ignorada"
+    __table_args__ = (CheckConstraint("tipo IN ('empresa', 'pessoa')", name="tipo"),)
+
+    tipo: Mapped[str] = mapped_column(String(10), primary_key=True)
+    a_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    b_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    criado_em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora)

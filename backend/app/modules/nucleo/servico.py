@@ -3,14 +3,15 @@
 - `obter_ou_criar_empresa(db, nome, ...)`  empresa nascendo dentro da oportunidade (nome basta; sem duplicar).
 - `validar_campos_custom(db, objeto, enviados, atuais=None)`  valida o JSON `campos_custom` de empresa/pessoa/
   oportunidade contra o catálogo `campo_custom` e devolve o dicionário final (levanta `RegraViolada` → 400).
-- `vinculos_da_empresa(db, empresa_id)` / `mesclar_empresas(db, destino=, origem=)`  qualidade dos dados.
+- `vinculos_da_empresa(db, empresa_id)` / `mesclar_empresas(db, destino=, origem=)`  qualidade dos dados (antigo).
+- `unir_cadastros(db, tipo, principal, absorvido, completar=)`  união genérica de empresa/pessoa (parte 4, §1.6).
 - `dependencias_do_campo(db, campo)`  onde um campo personalizado é usado (dashboards, automações, etapas).
 - `propagar_endereco_empresa(db, empresa)`  endereço da empresa mudou → pessoas com `usa_endereco_da_empresa`
   recebem o novo (devolve o que mudou para o chamador auditar como `pessoa.endereco_da_empresa`).
 - `campos_padrao(db, objeto)` / `validar_campos_padrao(db, objeto, valores, criando=)`  campos fixos com a
   obrigatoriedade/visibilidade configurada em Campos de dados; a validação levanta `RegraViolada` (→ 400). Usada nos
   POST/PATCH de empresa, pessoa, produto e oportunidade (Comercial).
-- `opcoes_da_lista(db, tipo)` / `garantir_listas_padrao(db)`  listas da Governança (segmento, porte, motivo de perda).
+- `opcoes_da_lista(db, tipo)` / `garantir_listas_padrao(db)`  listas da Governança (segmento, porte, origem, motivo de perda).
 
 Nenhuma função faz commit: a rota (ou o módulo chamador) audita e confirma.
 """
@@ -28,6 +29,7 @@ from app.core.db import Base
 from app.domain import RegraViolada
 from app.domain import campos_padrao as cp
 from app.domain import listas as dom_listas
+from app.domain import qualidade as dom_q
 from app.domain.cadastro import (
     PAPEIS_EMPRESA,
     PessoaEndereco,
@@ -38,6 +40,7 @@ from app.domain.cadastro import (
     validar_nome,
     validar_papeis,
 )
+from app.domain.contatos import principal_de
 from app.modules.nucleo.models import CampoCustom, CampoPadraoConfig, Empresa, OpcaoLista, Pessoa, Produto
 from app.modules.nucleo.regras import DefCampo
 from app.modules.nucleo.regras import validar_campos_custom as _validar
@@ -129,6 +132,7 @@ def garantir_listas_padrao(db: Session) -> int:
     usados = {
         "segmento": list(db.scalars(select(Empresa.segmento).where(Empresa.segmento.is_not(None)).distinct())),
         "porte": [],
+        "origem": list(db.scalars(select(Empresa.origem).where(Empresa.origem.is_not(None)).distinct())),
         "motivo_perda": list(db.scalars(select(Oportunidade.motivo_perda)
                                         .where(Oportunidade.motivo_perda.is_not(None)).distinct())),
     }
@@ -248,7 +252,8 @@ def referencias_a_empresa() -> list[tuple[Table, Column]]:
     refs = []
     for tabela in Base.metadata.sorted_tables:
         for fk in tabela.foreign_keys:
-            if fk.column.table.name == "empresa" and fk.column.name == "id":
+            if fk.column.table.name == "empresa" and fk.column.name == "id" and not (
+                    tabela.name == "empresa" and fk.parent.name in dom_q.IGNORAR_NA_UNIAO):
                 refs.append((tabela, fk.parent))
     return refs
 
@@ -293,6 +298,7 @@ def mesclar_empresas(db: Session, *, destino: Empresa, origem: Empresa, hoje: da
     if origem.observacoes:
         destino.observacoes = "\n".join(x for x in (destino.observacoes, f"[{origem.nome}] {origem.observacoes}") if x)
     origem.ativo = False
+    origem.unida_em_id = destino.id  # 0010: absorvida (some das listas e mostra "unida em")
     nota = f"Mesclada em “{destino.nome}” em {hoje.strftime('%d/%m/%Y')}."
     origem.observacoes = "\n".join(x for x in (origem.observacoes, nota) if x)
     db.flush()
@@ -301,3 +307,95 @@ def mesclar_empresas(db: Session, *, destino: Empresa, origem: Empresa, hoje: da
         if obj is not destino and obj is not origem:
             db.expire(obj)
     return movidos
+
+
+# ------------------------------------------------------------------------------------------------- união (parte 4)
+# Referências por id guardadas em JSON (não são FK; o metadata não as enxerga): (tabela, coluna com lista de ids)
+REFERENCIAS_JSON: dict[str, tuple[tuple[str, str], ...]] = {"pessoa": (("atividade", "participantes_ids"),)}
+
+
+def _modelo_uniao(tipo: str):
+    return Empresa if tipo == "empresa" else Pessoa
+
+
+@dataclass
+class ResultadoUniao:
+    movidos: dict[str, int]
+    descartados: dict[str, int]
+    completados: dict[str, Any]
+
+
+def _mover_vinculos(db: Session, tipo: str, de: int, para: int) -> tuple[dict[str, int], dict[str, int]]:
+    """UPDATE de cada FK para `<tipo>.id` (descobertas no metadata). Linha que repetiria uma chave única do principal
+    é descartada (a do principal fica). Devolve ({tabela.coluna: movidos}, {tabela.coluna: descartados})."""
+    from sqlalchemy import and_, delete
+
+    movidos: dict[str, int] = {}
+    descartados: dict[str, int] = {}
+    for ref in dom_q.referencias(Base.metadata, tipo):
+        tabela = Base.metadata.tables[ref.tabela]
+        col = tabela.c[ref.coluna]
+        if ref.unicas:
+            outras = sorted({c for u in ref.unicas for c in u})
+            existentes = [dict(r._mapping) for r in db.execute(
+                select(*[tabela.c[c] for c in outras]).where(col == para))] if outras else                 [{} for _ in db.execute(select(col).where(col == para))]
+            pk = list(tabela.primary_key.columns)
+            for linha in db.execute(select(tabela).where(col == de)).mappings().all():
+                if dom_q.colide(linha, ref.unicas, existentes):
+                    db.execute(delete(tabela).where(and_(*[c == linha[c.name] for c in pk])))
+                    descartados[ref.chave] = descartados.get(ref.chave, 0) + 1
+                else:
+                    existentes.append({c: linha[c] for c in outras})
+        r = db.execute(update(tabela).where(col == de).values({col.name: para}))
+        if r.rowcount:
+            movidos[ref.chave] = r.rowcount
+    for nome_tabela, coluna in REFERENCIAS_JSON.get(tipo, ()):
+        tabela = Base.metadata.tables[nome_tabela]
+        pk = list(tabela.primary_key.columns)
+        n = 0
+        for linha in db.execute(select(*pk, tabela.c[coluna])).all():
+            ids = linha[-1] or []
+            if de in ids:
+                db.execute(update(tabela).where(*[c == v for c, v in zip(pk, linha[:-1], strict=True)])
+                           .values({coluna: dom_q.trocar_id_na_lista(ids, de, para)}))
+                n += 1
+        if n:
+            movidos[f"{nome_tabela}.{coluna}"] = n
+    # quem já tinha sido unido ao absorvido passa a apontar para o principal (não é vínculo de negócio)
+    modelo = _modelo_uniao(tipo)
+    db.execute(update(modelo).where(modelo.unida_em_id == de).values(unida_em_id=para))
+    return movidos, descartados
+
+
+def unir_cadastros(db: Session, tipo: str, principal: Any, absorvido: Any, *,
+                   completar: list[str] | None = None) -> ResultadoUniao:
+    """União de dois cadastros (empresa ou pessoa) — regras em app.domain.qualidade. Move todos os vínculos do
+    absorvido para o principal, completa os campos vazios escolhidos (None = todos), junta papéis, campos
+    personalizados (o principal prevalece) e contatos, e deixa o absorvido inativo com `unida_em_id`. Só flush: a rota
+    grava `uniao_cadastro`, audita e confirma."""
+    dom_q.validar_uniao(tipo, dom_q.CadastroRef(principal.id, principal.nome, principal.ativo, principal.unida_em_id),
+                        dom_q.CadastroRef(absorvido.id, absorvido.nome, absorvido.ativo, absorvido.unida_em_id))
+    campos = [c for c, _ in dom_q.CAMPOS_COMPARACAO[tipo]]
+    valores = dom_q.completar(tipo, {c: getattr(principal, c) for c in campos},
+                              {c: getattr(absorvido, c) for c in campos}, completar)
+    db.flush()
+    movidos, descartados = _mover_vinculos(db, tipo, absorvido.id, principal.id)
+    for k, v in valores.items():
+        setattr(principal, k, v)
+    principal.campos_custom = {**(absorvido.campos_custom or {}), **(principal.campos_custom or {})}
+    if tipo == "empresa":
+        principal.papeis = [p for p in PAPEIS_EMPRESA if p in set(principal.papeis) | set(absorvido.papeis)]
+    else:
+        principal.telefones = dom_q.unir_contatos(principal.telefones, absorvido.telefones, "numero")
+        principal.emails = dom_q.unir_contatos(principal.emails, absorvido.emails, "email")
+        # os campos simples espelham o principal da lista
+        principal.telefone = principal.telefone or principal_de(principal.telefones, "numero")
+        principal.email = principal.email or principal_de(principal.emails, "email")
+    absorvido.ativo = False
+    absorvido.unida_em_id = principal.id
+    db.flush()
+    # o UPDATE em massa não atualiza objetos já carregados na sessão: recarregue-os (as FKs mudaram no banco)
+    for obj in list(db.identity_map.values()):
+        if obj is not principal and obj is not absorvido:
+            db.expire(obj)
+    return ResultadoUniao(movidos, descartados, valores)

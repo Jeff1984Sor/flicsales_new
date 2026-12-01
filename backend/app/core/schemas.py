@@ -93,6 +93,10 @@ class UsuarioMe(Schema):
     perfil_acesso_nome: str | None = None
     administrador: bool = False
     somente_meus_registros: bool = False
+    # 0010: desligado = só as atividades suas (e as dos membros das equipes que gere)
+    ver_atividades_outros: bool = True
+    # 0010: desligado = metas, forecast e desempenho só seus (e dos membros das equipes que gere)
+    ver_todas_equipes: bool = True
     permissoes: list[str] = []
     organizacao: OrganizacaoInfo | None = None  # None com um banco só
     assinatura_email: str | None = None
@@ -210,7 +214,8 @@ class EquipeOut(Schema):
 
 
 class EquipeIn(BaseModel):
-    """Criar equipe. Nome único (sem diferenciar maiúsculas/acentos); o líder entra como membro."""
+    """Criar equipe. Nome único (sem diferenciar maiúsculas/acentos). `lider_id` = Gestor da equipe: vê atividades,
+    oportunidades, metas e desempenho dos membros, mesmo com perfil restrito; entra como membro."""
 
     nome: str = Field(min_length=1, max_length=120)
     descricao: str | None = Field(default=None, max_length=1000)
@@ -236,6 +241,8 @@ class PerfilAcessoIn(BaseModel):
     cor: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     administrador: bool = False
     somente_meus_registros: bool = False
+    ver_atividades_outros: bool = True  # 0010 (administrador ignora)
+    ver_todas_equipes: bool = True  # 0010 (administrador ignora)
     permissoes: list[str] = []
 
 
@@ -247,6 +254,8 @@ class PerfilAcessoOut(Schema):
     administrador: bool
     sistema: bool
     somente_meus_registros: bool
+    ver_atividades_outros: bool = True
+    ver_todas_equipes: bool = True
     permissoes: list[str]
     qtd_usuarios: int = 0
 

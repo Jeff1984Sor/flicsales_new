@@ -5,7 +5,7 @@ import { Gauge } from "lucide-react";
 import { useState } from "react";
 
 import { AtividadeForm } from "@/components/comercial/atividade-form";
-import { pct, useOpcoes } from "@/components/comercial/dados";
+import { pct, useEquipesOpcoes, useOpcoes, useUsuarios } from "@/components/comercial/dados";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
 import { Drawer } from "@/components/flic/drawer";
@@ -14,15 +14,37 @@ import { Fonte } from "@/components/flic/fonte";
 import { NativeSelect } from "@/components/flic/form";
 import { KpiCard, Metricas } from "@/components/flic/kpi-card";
 import { PageHeader } from "@/components/flic/page-header";
-import { Painel } from "@/components/flic/painel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { data, hojeISO, numero } from "@/lib/format";
-import type { Desempenho, Evidencias, Oportunidade, VendedorDesempenho } from "@/lib/tipos-comercial";
+import type { Desempenho, Evidencias, FiltrosDesempenho, Oportunidade, VendedorDesempenho } from "@/lib/tipos-comercial";
 
 const inicioDoMes = () => `${hojeISO().slice(0, 8)}01`;
+
+/**
+ * Equipes e pessoas que o usuário pode ver (gestor vê a própria equipe; com visão total, todas).
+ * Sem a rota de filtros no servidor, usa as equipes ativas e os usuários (o servidor filtra os dados de qualquer forma).
+ */
+function useFiltrosDesempenho(): FiltrosDesempenho {
+  const r = useQuery({
+    queryKey: ["comercial", "desempenho", "filtros"],
+    queryFn: () => api.get<FiltrosDesempenho>("/comercial/desempenho/filtros"),
+    staleTime: 5 * 60_000,
+    retry: false,
+    meta: { silencioso: true },
+  });
+  const { data: equipes } = useEquipesOpcoes();
+  const { data: usuarios } = useUsuarios();
+  if (r.data) return r.data;
+  return {
+    equipes: (equipes ?? []).map((e) => ({ id: e.id, nome: e.nome, gestor_id: null, gestor_nome: null, membros: [] })),
+    responsaveis: usuarios ?? [],
+    equipe_padrao_id: null,
+    todas: true,
+  };
+}
 
 export default function DesempenhoPage() {
   const { pode } = useAuth();
@@ -33,13 +55,28 @@ export default function DesempenhoPage() {
   const funis = opcoes?.funis ?? [];
   const carteira = funis.find((f) => String(f.id) === funilId)?.nome ?? "Todas as carteiras";
   const funil_id = funilId ? Number(funilId) : undefined;
+  const filtros = useFiltrosDesempenho();
+  // null = ainda não escolheu: vale a equipe padrão (gestor de uma única equipe)
+  const [equipeEscolhida, setEquipeEscolhida] = useState<string | null>(null);
+  const equipeId = equipeEscolhida ?? (filtros.equipe_padrao_id != null ? String(filtros.equipe_padrao_id) : "");
+  const [responsavelId, setResponsavelId] = useState("");
+  const equipeSel = filtros.equipes.find((e) => String(e.id) === equipeId);
+  const pessoasDaEquipe =
+    equipeSel && (equipeSel.membros.length > 0 || equipeSel.gestor_id != null)
+      ? [
+          ...(equipeSel.gestor_id != null && equipeSel.gestor_nome ? [{ id: equipeSel.gestor_id, nome: `${equipeSel.gestor_nome} (gestor)` }] : []),
+          ...equipeSel.membros.filter((m) => m.id !== equipeSel.gestor_id),
+        ]
+      : filtros.responsaveis;
+  const equipe_id = equipeId ? Number(equipeId) : undefined;
+  const responsavel_id = responsavelId ? Number(responsavelId) : undefined;
   const [sel, setSel] = useState<VendedorDesempenho | null>(null);
   const [acao, setAcao] = useState<string | null>(null);
 
   const periodoOk = !!inicio && !!fim && fim >= inicio;
   const { data: d, isPending } = useQuery({
-    queryKey: ["comercial", "desempenho", inicio, fim, funil_id],
-    queryFn: () => api.get<Desempenho>("/comercial/desempenho", { inicio, fim, funil_id }),
+    queryKey: ["comercial", "desempenho", inicio, fim, funil_id, equipe_id, responsavel_id],
+    queryFn: () => api.get<Desempenho>("/comercial/desempenho", { inicio, fim, funil_id, equipe_id, responsavel_id }),
     enabled: periodoOk,
   });
   const { data: ev, isPending: carregandoEv } = useQuery({
@@ -88,6 +125,36 @@ export default function DesempenhoPage() {
             ))}
           </NativeSelect>
         </label>
+        <label className="text-xs">
+          Equipe
+          <NativeSelect
+            value={equipeId}
+            onChange={(e) => {
+              setEquipeEscolhida(e.target.value);
+              setResponsavelId("");
+            }}
+            className="mt-1 w-auto"
+          >
+            <option value="">{filtros.todas ? "Todas as equipes" : "Minhas equipes"}</option>
+            {filtros.equipes.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.nome}
+                {e.gestor_nome ? ` · gestor ${e.gestor_nome}` : ""}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
+        <label className="text-xs">
+          Responsável
+          <NativeSelect value={responsavelId} onChange={(e) => setResponsavelId(e.target.value)} className="mt-1 w-auto">
+            <option value="">Todos</option>
+            {pessoasDaEquipe.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.nome}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
         {!periodoOk && <Etiqueta tom="amber">A data final deve ser igual ou posterior ao início</Etiqueta>}
         {d && <Etiqueta>{`${d.encerradas} oportunidades encerradas`}</Etiqueta>}
         <Etiqueta>{carteira}</Etiqueta>
@@ -112,22 +179,6 @@ export default function DesempenhoPage() {
         carregando={isPending && periodoOk}
         vazio={{ icone: Gauge, titulo: "Sem oportunidades no escopo.", descricao: "Os indicadores aparecem quando houver registros no período." }}
       />
-      <Painel titulo="Critérios transparentes">
-        <p className="text-sm text-muted">
-          Sem ranking, nota única ou inferência de personalidade. Vendedores em ordem alfabética. Comparações exigem carteiras e períodos equivalentes.
-        </p>
-        <details className="mt-3 text-sm">
-          <summary className="cursor-pointer font-medium">Fórmulas e limites</summary>
-          <p className="mt-2 leading-relaxed">
-            Conversão = ganhas ÷ (ganhas + perdidas). Ticket = receita única ganha ÷ quantidade de vendas. Ciclo = mediana dos dias da criação ao ganho.
-          </p>
-          {d?.limites.map((l) => (
-            <p key={l} className="text-muted">
-              {l}
-            </p>
-          ))}
-        </details>
-      </Painel>
 
       <Drawer aberto={!!sel} onFechar={() => setSel(null)} titulo={sel ? `Desenvolvimento · ${sel.nome}` : undefined} descricao={`${data(inicio)} – ${data(fim)}`}>
         {carregandoEv || !ev ? (

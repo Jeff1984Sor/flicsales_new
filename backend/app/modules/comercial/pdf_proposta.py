@@ -47,6 +47,9 @@ def _qtd(q: Decimal) -> str:
     return s.replace(".", ",")
 
 
+_FREQ = {"diaria": "diária", "semanal": "semanal", "mensal": "mensal", "semestral": "semestral", "anual": "anual"}
+
+
 def _pct(p: Decimal) -> str:
     return _qtd(Decimal(p)) + "%"
 
@@ -81,6 +84,9 @@ class DocumentoProposta:
     responsavel_email: str | None
     rodape: str | None
     extras: dict = field(default_factory=dict)
+    # parte 4: itens das condições comerciais [{descricao, quantidade, preco_unitario, desconto_pct, total,
+    # recorrente, frequencia}]; vazio = a linha única (item_nome/quantidade/preço/desconto)
+    itens: list[dict] = field(default_factory=list)
 
 
 class _PDF(FPDF):
@@ -195,11 +201,21 @@ def desenhar(doc: DocumentoProposta) -> bytes:
         pdf.cell(w, 7, _t(nome), border="B", align=al, fill=True)
     pdf.ln()
     pdf.set_font("Helvetica", "", 9)
-    valores = [doc.item_nome, _qtd(doc.quantidade), formatar_brl(doc.preco_unitario), _pct(doc.desconto_pct),
-               formatar_brl(doc.total)]
-    for (_n, w, al), v in zip(cols, valores, strict=True):
-        pdf.cell(w, 7, _t(v)[:60], border="B", align=al)
-    pdf.ln()
+    if doc.itens:
+        linhas = []
+        for i in doc.itens:
+            nome = i["descricao"]
+            if i.get("recorrente"):
+                nome += f" ({_FREQ.get(i.get('frequencia') or '', 'recorrente')})"
+            linhas.append([nome, _qtd(i["quantidade"]), formatar_brl(i["preco_unitario"]), _pct(i["desconto_pct"]),
+                           formatar_brl(i["total"])])
+    else:
+        linhas = [[doc.item_nome, _qtd(doc.quantidade), formatar_brl(doc.preco_unitario), _pct(doc.desconto_pct),
+                   formatar_brl(doc.total)]]
+    for valores in linhas:
+        for (_n, w, al), v in zip(cols, valores, strict=True):
+            pdf.cell(w, 7, _t(v)[:60], border="B", align=al)
+        pdf.ln()
     pdf.set_font("Helvetica", "B", 10)
     pdf.cell(larg * 0.80, 8, "Total da proposta", align="R")
     pdf.cell(larg * 0.20, 8, _t(formatar_brl(doc.total)), align="R", new_x="LMARGIN", new_y="NEXT")

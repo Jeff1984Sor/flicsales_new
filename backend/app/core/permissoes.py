@@ -24,7 +24,7 @@ VER_EDITAR = ["ver", "editar"]
 CATALOGO: list[dict] = [
     {"grupo": "Núcleo", "recursos": [
         {"id": "nucleo.cadastros", "nome": "Cadastros mestres (empresas, pessoas, produtos e serviços)", "acoes": VER_EDITAR},
-        {"id": "nucleo.campos", "nome": "Campos personalizados", "acoes": VER_EDITAR},
+        {"id": "nucleo.campos", "nome": "Campos de dados", "acoes": VER_EDITAR},
         {"id": "nucleo.administracao", "nome": "Administração (usuários, perfis de acesso, qualidade dos dados)",
          "acoes": VER_EDITAR},
         {"id": "auditoria", "nome": "Histórico de ações (auditoria)", "acoes": ["ver"]},

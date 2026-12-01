@@ -1,24 +1,26 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CalendarCheck } from "lucide-react";
+import { CalendarCheck, CalendarDays } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { AtividadeForm } from "@/components/comercial/atividade-form";
-import { CHAVE, hora, useInvalidarComercial } from "@/components/comercial/dados";
+import { CHAVE, hora, useInvalidarComercial, useUsuarios } from "@/components/comercial/dados";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { type Coluna, DataTable } from "@/components/flic/data-table";
+import { Drawer } from "@/components/flic/drawer";
 import { Etiqueta } from "@/components/flic/etiqueta";
 import { useAtalhoNovo } from "@/components/flic/eventos";
+import { NativeSelect } from "@/components/flic/form";
 import { PageHeader } from "@/components/flic/page-header";
-import { Painel } from "@/components/flic/painel";
 import { notificar } from "@/components/flic/toast";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { data } from "@/lib/format";
-import { type Atividade, rotuloTipoAtividade, TIPOS_ATIVIDADE } from "@/lib/tipos-comercial";
+import { type Atividade, type ResponsaveisAtividades, rotuloTipoAtividade, TIPOS_ATIVIDADE } from "@/lib/tipos-comercial";
+import type { Integracao } from "@/lib/tipos-orquestracao";
 
 const CHIPS = [
   { valor: "todos", rotulo: "Todos" },
@@ -28,12 +30,35 @@ const CHIPS = [
   { valor: "atrasadas", rotulo: "Atrasadas" },
 ];
 
+/** Agendas mostradas no painel "Agenda e sincronização" (Calendly ainda sem conector). */
+const AGENDAS: { tipo: Integracao["tipo"] | "calendly"; nome: string }[] = [
+  { tipo: "google_calendar", nome: "Google Calendar" },
+  { tipo: "outlook", nome: "Outlook" },
+  { tipo: "calendly", nome: "Calendly" },
+];
+
+/** Quem o usuário pode filtrar: a rota de responsáveis; sem ela, a lista de usuários (o servidor filtra a visão). */
+function useResponsaveis(): ResponsaveisAtividades {
+  const r = useQuery({
+    queryKey: [CHAVE, "atividades", "responsaveis"],
+    queryFn: () => api.get<ResponsaveisAtividades>("/comercial/atividades/responsaveis"),
+    staleTime: 5 * 60_000,
+    retry: false,
+    meta: { silencioso: true },
+  });
+  const { data: usuarios } = useUsuarios();
+  return r.data ?? { todos: true, usuarios: usuarios ?? [] };
+}
+
 export default function AtividadesPage() {
-  const { pode } = useAuth();
+  const { pode, podeVer } = useAuth();
   const editar = pode("comercial.atividades.editar");
   const invalidar = useInvalidarComercial();
   const [q, setQ] = useState("");
   const [chip, setChip] = useState("todos");
+  const [responsavel, setResponsavel] = useState("");
+  const [agenda, setAgenda] = useState(false);
+  const responsaveis = useResponsaveis();
   const [form, setForm] = useState<{ aberto: boolean; atividade: Atividade | null }>({ aberto: false, atividade: null });
   useAtalhoNovo(() => editar && setForm({ aberto: true, atividade: null }));
 
@@ -42,6 +67,7 @@ export default function AtividadesPage() {
     tipo: TIPOS_ATIVIDADE.some((t) => t.valor === chip) ? chip : undefined,
     status: chip === "concluida" || chip === "pendente" ? chip : undefined,
     atrasadas: chip === "atrasadas" ? true : undefined,
+    responsavel_id: responsavel ? Number(responsavel) : undefined,
   };
   const { data: lista, isPending } = useQuery({
     queryKey: [CHAVE, "atividades", filtro],
@@ -126,6 +152,11 @@ export default function AtividadesPage() {
       <PageHeader
         titulo="Atividades"
         descricao="Tarefas, e-mails, ligações, WhatsApp e reuniões no mesmo ambiente."
+        acoes={
+          <Button variant="outline" onClick={() => setAgenda(true)}>
+            <CalendarDays /> Agenda e sincronização
+          </Button>
+        }
         acao={editar ? <Button onClick={() => setForm({ aberto: true, atividade: null })}>+ Atividade</Button> : undefined}
       />
       <BarraFiltros
@@ -144,7 +175,16 @@ export default function AtividadesPage() {
             { titulo: "Status", valor: (a) => (a.status === "concluida" ? "Concluída" : "Pendente") },
           ],
         }}
-      />
+      >
+        <NativeSelect aria-label="Responsável" className="w-52" value={responsavel} onChange={(e) => setResponsavel(e.target.value)}>
+          {responsaveis.todos ? <option value="">Todos os responsáveis</option> : <option value="">Todos que posso ver</option>}
+          {responsaveis.usuarios.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.nome}
+            </option>
+          ))}
+        </NativeSelect>
+      </BarraFiltros>
       <DataTable
         colunas={colunas}
         linhas={lista}
@@ -153,16 +193,51 @@ export default function AtividadesPage() {
         onLinha={editar ? (a) => setForm({ aberto: true, atividade: a }) : undefined}
         vazio={{ icone: CalendarCheck, titulo: "Nenhuma atividade por aqui.", descricao: "Uma próxima ação visível para cada relacionamento." }}
       />
-      <Painel titulo="Agenda e sincronização">
-        <p className="leading-relaxed">
-          Google Calendar e Outlook entram por conexão autorizada em Integrações. Criar atividade não envia mensagens nem convites: o envio depende de um
-          canal conectado.
-        </p>
-        <Button variant="outline" className="mt-4" render={<Link href="/nucleo/integracoes" />}>
-          Ver integrações
-        </Button>
-      </Painel>
+      <AgendaSincronizacao aberto={agenda} onFechar={() => setAgenda(false)} podeVerIntegracoes={podeVer("orquestracao.integracoes")} />
       <AtividadeForm aberto={form.aberto} atividade={form.atividade} onFechar={() => setForm({ aberto: false, atividade: null })} />
     </>
+  );
+}
+
+/** Painel estreito à direita: agendas e o estado de cada integração (sem permissão de integrações, só os nomes). */
+function AgendaSincronizacao({ aberto, onFechar, podeVerIntegracoes }: { aberto: boolean; onFechar: () => void; podeVerIntegracoes: boolean }) {
+  const { data: integracoes, isPending } = useQuery({
+    queryKey: ["orquestracao", "integracoes"],
+    queryFn: () => api.get<Integracao[]>("/orquestracao/integracoes"),
+    enabled: aberto && podeVerIntegracoes,
+    meta: { silencioso: true },
+  });
+  return (
+    <Drawer aberto={aberto} onFechar={onFechar} largura="estreito" titulo="Agenda e sincronização">
+      <ul className="divide-y divide-line rounded-[8px] border border-line">
+        {AGENDAS.map((a) => {
+          const i = integracoes?.find((x) => x.tipo === a.tipo);
+          return (
+            <li key={a.tipo} className="flex items-center justify-between gap-3 px-3 py-3 text-sm">
+              <span className="flex items-center gap-2 font-medium">
+                <CalendarDays className="size-4 text-muted" aria-hidden />
+                {a.nome}
+              </span>
+              {a.tipo === "calendly" ? (
+                <Etiqueta>Sem conector</Etiqueta>
+              ) : !podeVerIntegracoes ? null : isPending ? (
+                <span className="text-xs text-muted">…</span>
+              ) : i?.estado === "conectado" ? (
+                <Etiqueta tom="green">Conectada{i.conta ? ` · ${i.conta}` : ""}</Etiqueta>
+              ) : i?.estado === "erro" ? (
+                <Etiqueta tom="amber">Com erro</Etiqueta>
+              ) : (
+                <Etiqueta>Não conectada</Etiqueta>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {!podeVerIntegracoes && <p className="mt-3 text-xs text-muted">O estado das conexões aparece para quem vê Integrações.</p>}
+      <p className="mt-6 text-sm leading-relaxed">Criar atividade não envia mensagens nem convites: o envio depende de um canal conectado.</p>
+      <Button variant="outline" className="mt-4" render={<Link href="/nucleo/integracoes" />}>
+        Ver integrações
+      </Button>
+    </Drawer>
   );
 }

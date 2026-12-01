@@ -309,7 +309,8 @@ export default function UsuariosPage() {
                   <th className="px-4 py-2.5 font-medium">Nome</th>
                   <th className="hidden px-3 py-2.5 font-medium md:table-cell">Login</th>
                   <th className="hidden px-3 py-2.5 font-medium lg:table-cell">E-mail</th>
-                  <th className="px-3 py-2.5 font-medium">Perfil de acesso</th>
+                  <th className="hidden px-3 py-2.5 font-medium md:table-cell">Equipe</th>
+                  <th className="px-3 py-2.5 font-medium">Perfil</th>
                   <th className="hidden px-3 py-2.5 font-medium md:table-cell">Último acesso</th>
                   <th className="px-3 py-2.5 font-medium">Status</th>
                   <th className="w-12 px-3 py-2.5" />
@@ -338,13 +339,11 @@ export default function UsuariosPage() {
                     </td>
                     <td className="hidden px-3 py-3 md:table-cell">{u.login ? <span className="font-mono text-xs">{u.login}</span> : <span className="text-xs text-muted-foreground">—</span>}</td>
                     <td className="hidden max-w-56 truncate px-3 py-3 text-muted-foreground lg:table-cell">{u.email}</td>
+                    <td className="hidden max-w-48 truncate px-3 py-3 md:table-cell" title={(u.equipes ?? []).map((e) => e.nome).join(", ")}>
+                      {(u.equipes ?? []).length > 0 ? (u.equipes ?? []).map((e) => e.nome).join(", ") : <span className="text-xs text-muted-foreground">—</span>}
+                    </td>
                     <td className="px-3 py-3">
                       {!u.acesso_sistema ? <Pill tom="neutral">Sem acesso</Pill> : <PerfilBadge nome={u.perfil_acesso_nome} cor={u.perfil_acesso_cor} />}
-                      {(u.equipes ?? []).length > 0 && (
-                        <p className="mt-1 max-w-56 truncate text-xs text-muted-foreground" title="Equipes">
-                          {(u.equipes ?? []).map((e) => e.nome).join(", ")}
-                        </p>
-                      )}
                     </td>
                     <td className="hidden px-3 py-3 text-muted-foreground md:table-cell">
                       {!u.acesso_sistema ? "—" : u.online ? <span className="text-success-ink">agora</span> : relativo(u.ultimo_acesso)}

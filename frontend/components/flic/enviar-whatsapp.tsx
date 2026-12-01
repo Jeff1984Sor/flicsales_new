@@ -133,7 +133,7 @@ export function EnviarWhatsAppDrawer({
 }) {
   const chave = `${destino.tipo}-${"id" in destino ? destino.id : "novo"}`;
   return (
-    <Drawer aberto={aberto} onFechar={onFechar} rotulo="WHATSAPP / ENVIO" titulo="Enviar WhatsApp" descricao={contexto} largura={560}>
+    <Drawer aberto={aberto} onFechar={onFechar} rotulo="WHATSAPP / ENVIO" titulo="Enviar WhatsApp" descricao={contexto}>
       {aberto && (
         <Corpo
           key={chave}

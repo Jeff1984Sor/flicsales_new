@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Configurações › Equipes — lista + drawer (nome, descrição, líder, membros com busca e caixa de seleção, ativa).
+ * Configurações › Equipes — lista + drawer (nome, descrição, gestor da equipe, membros com busca e caixa de seleção, ativa).
  * Backend: GET /config/equipes?incluir_inativas=true · POST /config/equipes · PATCH /config/equipes/{id}.
- * Nada se exclui: equipe sai de uso ao ser inativada. O líder entra como membro (regra do servidor).
+ * Nada se exclui: equipe sai de uso ao ser inativada. O gestor entra como membro (regra do servidor) e vê atividades, oportunidades, metas e desempenho dos membros.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, UsersRound } from "lucide-react";
@@ -58,7 +58,7 @@ export default function EquipesPage() {
         </>
       ),
     },
-    { id: "lider", titulo: "Líder", celula: (e) => e.lider_nome ?? "—" },
+    { id: "lider", titulo: "Gestor da equipe", celula: (e) => e.lider_nome ?? "—" },
     {
       id: "membros",
       titulo: "Membros",
@@ -82,7 +82,7 @@ export default function EquipesPage() {
         {editar && <Button onClick={() => setForm({ aberto: true, equipe: null })}>+ Nova equipe</Button>}
       </div>
       <BarraFiltros
-        busca={{ valor: q, onChange: setQ, placeholder: "Equipe, líder ou membro" }}
+        busca={{ valor: q, onChange: setQ, placeholder: "Equipe, gestor ou membro" }}
         chips={{
           opcoes: [
             { valor: "ativas", rotulo: "Ativas" },
@@ -98,7 +98,7 @@ export default function EquipesPage() {
           colunas: [
             { titulo: "Equipe", valor: (e: Equipe) => e.nome },
             { titulo: "Descrição", valor: (e: Equipe) => e.descricao ?? "" },
-            { titulo: "Líder", valor: (e: Equipe) => e.lider_nome ?? "" },
+            { titulo: "Gestor da equipe", valor: (e: Equipe) => e.lider_nome ?? "" },
             { titulo: "Membros", valor: (e: Equipe) => e.membros.map((m) => m.nome).join(", ") },
             { titulo: "Status", valor: (e: Equipe) => (e.ativo ? "Ativa" : "Inativa") },
           ],
@@ -117,7 +117,7 @@ export default function EquipesPage() {
         onFechar={() => setForm({ aberto: false, equipe: null })}
         rotulo="CONFIGURAÇÕES / EQUIPE"
         titulo={form.equipe ? form.equipe.nome : "Nova equipe"}
-        descricao={form.equipe ? `${form.equipe.total_membros} membro(s)` : "Nome, líder e quem faz parte."}
+        descricao={form.equipe ? `${form.equipe.total_membros} membro(s)` : "Nome, gestor e quem faz parte."}
       >
         {form.aberto && <FormEquipe key={form.equipe?.id ?? "nova"} equipe={form.equipe} editar={editar} onFechar={() => setForm({ aberto: false, equipe: null })} />}
       </Drawer>
@@ -190,9 +190,9 @@ function FormEquipe({ equipe, editar, onFechar }: { equipe: Equipe | null; edita
         <CampoDrawer rotulo="Descrição">
           <Textarea value={descricao} onChange={(e) => setDescricao(e.target.value)} maxLength={1000} rows={3} />
         </CampoDrawer>
-        <CampoDrawer rotulo="Líder" dica="O líder entra como membro da equipe.">
+        <CampoDrawer rotulo="Gestor da equipe" dica="O gestor vê atividades, oportunidades, metas e desempenho dos membros, mesmo com perfil restrito. Ele entra como membro da equipe.">
           <NativeSelect value={lider} onChange={(e) => setLider(e.target.value)}>
-            <option value="">Sem líder</option>
+            <option value="">Sem gestor</option>
             {opcoes.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.nome}
@@ -214,7 +214,7 @@ function FormEquipe({ equipe, editar, onFechar }: { equipe: Equipe | null; edita
                   <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-subtle">
                     <input type="checkbox" className="accent-primary" checked={ehLider || membros.has(u.id)} disabled={ehLider} onChange={() => alternar(u.id)} />
                     <span className="min-w-0 flex-1 truncate">{u.nome}</span>
-                    {ehLider && <Etiqueta tom="azul">Líder</Etiqueta>}
+                    {ehLider && <Etiqueta tom="azul">Gestor</Etiqueta>}
                     {u.detalhe && <span className="truncate text-xs text-muted">{u.detalhe}</span>}
                   </label>
                 </li>

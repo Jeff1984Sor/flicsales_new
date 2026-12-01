@@ -99,8 +99,13 @@ class OportunidadeBase(BaseModel):
     decisor: str | None = Field(default=None, max_length=200)
     orcamento_concorrencia: Texto = None
     criterio_sucesso: Texto = None
-    interesse: str | None = Field(default=None, max_length=40)
+    interesse: str | None = Field(default=None, max_length=40)  # baixo|medio|alto (aceita "Alto", "Médio"...)
     campos_custom: dict[str, Any] | None = None
+    # parte 4: sem condições comerciais estes valores são digitados; com itens, vêm calculados (400 se mudar)
+    valor_recorrente: Decimal | None = None  # por período da frequência
+    frequencia: str | None = Field(default=None, max_length=10)  # diaria|semanal|mensal|semestral|anual
+    valor_contrato: Decimal | None = None  # ausente = valor único + mensal equivalente × vigência
+    vigencia_meses: int | None = None  # 1–120 (padrão 12)
 
 
 class OportunidadeCriar(OportunidadeBase):
@@ -139,6 +144,12 @@ class OportunidadeOut(Schema):
     responsavel_nome: str | None = None
     valor_unico: Decimal
     valor_recorrente_mensal: Decimal
+    valor_recorrente: Decimal = Decimal("0")  # parte 4: por período da `frequencia`
+    frequencia: str | None = None
+    vigencia_meses: int = 12
+    valor_contrato: Decimal = Decimal("0")  # gravado; zerado nas antigas = calculado (valor único + mensal × vigência)
+    tem_itens: bool = False  # True = valores calculados das condições comerciais (somente leitura no formulário)
+    itens_qtd: int = 0  # quantidade de itens nas condições comerciais (> 0 = valores calculados)
     previsao_fechamento: date | None
     proxima_acao: str | None
     proxima_acao_prazo: date | None
@@ -148,6 +159,7 @@ class OportunidadeOut(Schema):
     orcamento_concorrencia: str | None
     criterio_sucesso: str | None
     motivo_perda: str | None
+    perda_observacao: str | None = None
     concorrente: str | None
     data_retomada: date | None
     ganha_em: date | None
@@ -155,7 +167,8 @@ class OportunidadeOut(Schema):
     entrou_etapa_em: date | None
     dias_na_etapa: int = 0
     alem_do_limite: bool = False
-    interesse: str | None = None
+    interesse: str | None = None  # código baixo|medio|alto (antigas: normalizado do campo personalizado)
+    interesse_rotulo: str | None = None  # Baixo/Médio/Alto (antigas fora da escala: o texto do campo personalizado)
     campos_custom: dict[str, Any] = {}
     criado_em: datetime
 
@@ -241,13 +254,96 @@ class GanhoOut(BaseModel):
 
 
 class PerderIn(BaseModel):
+    """`motivo` = um dos motivos de perda ativos (Governança de ajustes; sem lista cadastrada, texto livre);
+    `observacao` = anotação livre (parte 4)."""
+
     motivo: str | None = Field(default=None, max_length=2000)
+    observacao: str | None = Field(default=None, max_length=20000)
     concorrente: str | None = Field(default=None, max_length=200)
     data_retomada: date | None = None
 
 
 class NotaIn(BaseModel):
     texto: str = Field(min_length=1, max_length=4000)
+
+
+class AnotacaoIn(BaseModel):
+    texto: str = Field(default="", max_length=20000)  # limite de negócio: 5000 (400 com mensagem)
+
+
+# ------------------------------------------------------------------------------------------------ condições comerciais
+class ItemCriar(BaseModel):
+    """Produto do catálogo preenche descrição, preço de referência, recorrente e frequência (o que vier no corpo
+    prevalece)."""
+
+    produto_id: int | None = None
+    descricao: str | None = Field(default=None, max_length=1000)
+    quantidade: Decimal = Decimal("1")
+    preco_unitario: Decimal | None = None
+    desconto_pct: Decimal | None = Decimal("0")
+    justificativa_desconto: str | None = Field(default=None, max_length=5000)
+    recorrente: bool | None = None
+    frequencia: str | None = Field(default=None, max_length=10)
+    ordem: int | None = None
+
+
+class ItemAtualizar(BaseModel):
+    produto_id: int | None = None
+    descricao: str | None = Field(default=None, max_length=1000)
+    quantidade: Decimal | None = None
+    preco_unitario: Decimal | None = None
+    desconto_pct: Decimal | None = None
+    justificativa_desconto: str | None = Field(default=None, max_length=5000)
+    recorrente: bool | None = None
+    frequencia: str | None = Field(default=None, max_length=10)
+    ordem: int | None = None
+
+
+class ItemOut(Schema):
+    id: int
+    oportunidade_id: int
+    produto_id: int | None
+    produto_nome: str | None = None
+    descricao: str
+    quantidade: Decimal
+    preco_unitario: Decimal
+    desconto_pct: Decimal
+    justificativa_desconto: str | None
+    recorrente: bool
+    frequencia: str | None
+    total: Decimal
+    ordem: int
+
+
+class CondicoesOut(BaseModel):
+    oportunidade_id: int
+    itens: list[ItemOut]
+    valor_unico: Decimal
+    valor_recorrente: Decimal
+    frequencia: str | None
+    valor_recorrente_mensal: Decimal
+    valor_contrato: Decimal
+    vigencia_meses: int
+    formula: str
+    bloqueado: bool  # oportunidade ganha: itens e valores não mudam
+    aviso: str | None = None
+
+
+# ------------------------------------------------------------------------------------------------ e-mail da oportunidade
+class EmailOportunidadeIn(BaseModel):
+    para_pessoa_ids: list[int] = Field(default_factory=list, max_length=50)  # só contatos da oportunidade
+    cc: list[str] = Field(default_factory=list, max_length=50)
+    bcc: list[str] = Field(default_factory=list, max_length=50)
+    assunto: str = Field(default="", max_length=500)
+    corpo: str = Field(default="", max_length=50_000)
+    modelo_id: int | None = None
+
+
+class ModeloRenderizadoOut(BaseModel):
+    modelo_id: int
+    assunto: str | None
+    corpo: str
+    faltando: list[str]
 
 
 class OpcaoSimples(BaseModel):
@@ -262,6 +358,7 @@ class OpcaoPessoa(OpcaoSimples):
 class OpcaoProduto(OpcaoSimples):
     preco_referencia: Decimal | None = None
     recorrente: bool = False
+    frequencia: str | None = None
 
 
 class OpcaoOportunidade(OpcaoSimples):
@@ -291,6 +388,8 @@ class OpcoesComerciais(BaseModel):
     campos: list[OpcaoCampo]
     condicoes_ganho: list[str]
     interesse: list[str]
+    motivos_perda: list[str] = []  # motivos de perda ativos (Governança de ajustes), na ordem configurada
+    frequencias: list[dict[str, str]] = []  # [{valor: "mensal", rotulo: "Mensal"}, …]
 
 
 # ------------------------------------------------------------------------------------------------ atividades
@@ -482,6 +581,8 @@ class PropostaOut(Schema):
     modelo_proposta_id: int | None = None
     # só na proposta automática: por que a IA não redigiu o escopo (desligada/indisponível); null = sem aviso
     aviso: str | None = None
+    # parte 4: proposta gerada das condições comerciais (cópia dos itens); vazia nas demais
+    itens: list[dict[str, Any]] = []
 
 
 class PropostaAutomaticaIn(BaseModel):
@@ -527,7 +628,8 @@ class ModeloPropostaAtualizar(BaseModel):
 
 
 # ------------------------------------------------------------------------------------------------ metas e forecast
-IndicadorMeta = Literal["receita_unica_ganha", "mrr_novo", "vendas_ganhas", "atividades_concluidas"]
+IndicadorMeta = Literal["receita_unica_ganha", "mrr_novo", "vendas_ganhas", "atividades_concluidas", "taxa_conversao"]
+UnidadeMeta = Literal["moeda", "numero", "percentual"]
 
 
 class MetaCriar(BaseModel):
@@ -540,6 +642,7 @@ class MetaCriar(BaseModel):
     fim: date
     indicador: IndicadorMeta
     alvo: Decimal
+    unidade: UnidadeMeta | None = None  # ausente = a do indicador (taxa_conversao = percentual)
     funil_id: int | None = None
 
 
@@ -553,6 +656,7 @@ class MetaAtualizar(BaseModel):
     fim: date | None = None
     indicador: IndicadorMeta | None = None
     alvo: Decimal | None = None
+    unidade: UnidadeMeta | None = None
     funil_id: int | None = None
 
 
@@ -574,6 +678,47 @@ class MetaOut(Schema):
     realizado: Decimal = Decimal("0")
     percentual: Decimal | None = None
     formula: str = ""
+    unidade: str = "moeda"
+    oportunidades_qtd: int = 0  # quantas oportunidades compuseram o realizado
+    empresas_qtd: int = 0  # quantas empresas (distintas) dessas oportunidades
+
+
+class ComposicaoOportunidade(BaseModel):
+    id: int
+    titulo: str
+    empresa_id: int | None
+    empresa_nome: str | None
+    responsavel_nome: str | None
+    resultado: str
+    valor_unico: Decimal
+    valor_recorrente_mensal: Decimal
+    valor: Decimal | None  # o que entrou no realizado: valor único (receita), recorrente mensal (MRR); senão null
+    data: date | None  # ganha_em / perdida_em
+
+
+class ComposicaoMetaOut(BaseModel):
+    oportunidades: list[ComposicaoOportunidade] = []
+    empresas: list[OpcaoSimples] = []
+
+
+class MetaDetalhe(MetaOut):
+    oportunidades: list[ComposicaoOportunidade] = []
+    empresas: list[OpcaoSimples] = []
+
+
+class ForecastOportunidade(BaseModel):
+    id: int
+    titulo: str
+    empresa_id: int | None
+    empresa_nome: str | None
+    previsao_fechamento: date | None
+    valor_recorrente: Decimal
+    frequencia: str | None
+    valor_recorrente_mensal: Decimal
+    valor_contrato: Decimal
+    responsavel_id: int
+    responsavel_nome: str | None
+    etapa_nome: str | None
 
 
 class ForecastOut(BaseModel):
@@ -585,6 +730,7 @@ class ForecastOut(BaseModel):
     por_etapa: list[dict[str, Any]]
     formulas: dict[str, str]
     limite: str
+    oportunidades: list[ForecastOportunidade] = []  # parte 4: abertas, por previsão de fechamento (sem data no fim)
 
 
 # ------------------------------------------------------------------------------------------------ desempenho
@@ -608,6 +754,8 @@ class VendedorDesempenho(BaseModel):
 class DesempenhoOut(BaseModel):
     inicio: date
     fim: date
+    equipe_id: int | None = None  # filtros aplicados (parte 4)
+    responsavel_id: int | None = None
     encerradas: int
     conversao: IndicadorCalculado
     receita_ganha: IndicadorCalculado
@@ -615,6 +763,29 @@ class DesempenhoOut(BaseModel):
     ciclo_mediano: IndicadorCalculado
     vendedores: list[VendedorDesempenho]
     limites: list[str]
+
+
+class MembroOut(BaseModel):
+    id: int
+    nome: str
+
+
+class EquipeFiltro(BaseModel):
+    id: int
+    nome: str
+    gestor_id: int | None
+    gestor_nome: str | None
+    membros: list[MembroOut]
+
+
+class DesempenhoFiltrosOut(BaseModel):
+    """Filtros de Desempenho: `todas` = vê todas as equipes (admin ou ver_todas_equipes); senão só ele e as equipes
+    que gere. `equipe_padrao_id` = a única equipe que ele gere (já vem selecionada)."""
+
+    todas: bool
+    equipes: list[EquipeFiltro]
+    responsaveis: list[MembroOut]
+    equipe_padrao_id: int | None
 
 
 class EvidenciasOut(BaseModel):
@@ -727,7 +898,7 @@ class ModeloCriar(BaseModel):
     finalidade: Literal["prospeccao", "follow_up", "proposta", "cobranca", "renovacao"]
     assunto: str | None = Field(default=None, max_length=200)
     conteudo: str = Field(min_length=1)
-    status: Literal["rascunho", "revisado"] = "rascunho"
+    status: Literal["rascunho", "revisado"] | None = None  # parte 4: aceito e ignorado (todos ficam "revisado")
     classificacao: Literal["comercial", "financeiro", "geral"] = "comercial"
 
 
@@ -755,6 +926,26 @@ class ModeloOut(Schema):
     variaveis: list[str] = []
 
 
+class VariavelOut(BaseModel):
+    chave: str
+    rotulo: str
+
+
+class SecaoVariaveis(BaseModel):
+    nome: str
+    variaveis: list[VariavelOut]
+
+
+class GrupoVariaveis(BaseModel):
+    nome: str
+    secoes: list[SecaoVariaveis]
+
+
+class VariaveisOut(BaseModel):
+    grupos: list[GrupoVariaveis]
+    observacoes: list[str] = []
+
+
 class PreviaModeloIn(BaseModel):
     oportunidade_id: int | None = None
 
@@ -775,8 +966,15 @@ class HojeOut(BaseModel):
     em_negociacao: Decimal
     em_negociacao_qtd: int
     em_negociacao_etapa: str | None
-    tarefas_do_dia: int
+    tarefas_do_dia: int  # = atividades pendentes para hoje ou em atraso
+    atividades_pendentes: int = 0  # parte 4: o mesmo número (pendentes para hoje ou em atraso)
     recebiveis_vinculados: int
+    # parte 4 (img 16)
+    proximas_vendas: Decimal = Decimal("0")
+    proximas_vendas_qtd: int = 0
+    proximas_vendas_mes: str = ""  # "Novembro"
+    forecast: list[dict[str, Any]] = []  # [{mes, mes_nome, ano, realizado, previsao, oportunidades[], oportunidades_resumo}]
+    formulas: dict[str, str] = {}
     atencao: list[AtividadeOut]
     agenda: list[AtividadeOut]
     agenda_conectada: bool
@@ -784,6 +982,19 @@ class HojeOut(BaseModel):
     funil_nome: str | None
     leitura: dict[str, Any]
     ia_ligada: bool
+
+
+class UsuarioOpcaoOut(BaseModel):
+    id: int
+    nome: str
+    login: str | None = None
+
+
+class ResponsaveisAtividadesOut(BaseModel):
+    """Filtro Responsável das Atividades: `todos` = pode escolher "Todos" (vê atividades de outros)."""
+
+    todos: bool
+    usuarios: list[UsuarioOpcaoOut]
 
 
 class PreviaIndicadorIn(BaseModel):

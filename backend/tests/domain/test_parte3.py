@@ -32,7 +32,7 @@ def test_descricao_da_equipe():
 def test_lider_entra_como_membro_e_todos_precisam_estar_ativos():
     assert eq.montar_membros(membros_ids=[3, 2, 3], lider_id=1, usuarios_ativos={1, 2, 3}) == [3, 2, 1]
     assert eq.montar_membros(membros_ids=[], lider_id=None, usuarios_ativos=set()) == []
-    with pytest.raises(RegraViolada, match="líder precisa ser um usuário ativo"):
+    with pytest.raises(RegraViolada, match="gestor da equipe precisa ser um usuário ativo"):
         eq.montar_membros(membros_ids=[2], lider_id=9, usuarios_ativos={2})
     with pytest.raises(RegraViolada, match="Só usuários ativos"):
         eq.montar_membros(membros_ids=[2, 7], lider_id=2, usuarios_ativos={2})

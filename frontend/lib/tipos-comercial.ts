@@ -3,6 +3,40 @@
 
 export type Decimal = string;
 
+/** Frequência dos valores recorrentes (o mesmo vocabulário dos produtos e serviços). */
+export type Frequencia = "diaria" | "semanal" | "mensal" | "semestral" | "anual";
+
+/** `meses` = quantos meses tem um período (para o equivalente mensal: valor ÷ meses). */
+export const FREQUENCIAS_OP: { valor: Frequencia; rotulo: string; meses: number }[] = [
+  { valor: "diaria", rotulo: "Diária", meses: 1 / 30 },
+  { valor: "semanal", rotulo: "Semanal", meses: 12 / 52 },
+  { valor: "mensal", rotulo: "Mensal", meses: 1 },
+  { valor: "semestral", rotulo: "Semestral", meses: 6 },
+  { valor: "anual", rotulo: "Anual", meses: 12 },
+];
+
+export const rotuloFrequencia = (f: string | null | undefined) => FREQUENCIAS_OP.find((x) => x.valor === f)?.rotulo ?? "—";
+
+export type Interesse = "baixo" | "medio" | "alto";
+
+export const INTERESSES: { valor: Interesse; rotulo: string }[] = [
+  { valor: "baixo", rotulo: "Baixo" },
+  { valor: "medio", rotulo: "Médio" },
+  { valor: "alto", rotulo: "Alto" },
+];
+
+/** Aceita o valor novo ("medio") e o antigo ("Médio", do campo personalizado). */
+export function interesseDe(v: string | null | undefined): Interesse | null {
+  const k = (v ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  return k === "baixo" || k === "medio" || k === "alto" ? k : null;
+}
+
+export const rotuloInteresse = (v: string | null | undefined) => INTERESSES.find((i) => i.valor === interesseDe(v))?.rotulo ?? "—";
+
 export interface Etapa {
   id: number;
   funil_id: number;
@@ -90,6 +124,19 @@ export interface Oportunidade {
   interesse: string | null;
   campos_custom: Record<string, unknown>;
   criado_em: string;
+  /** Valor recorrente por período da `frequencia` (calculado das condições comerciais quando há itens). */
+  valor_recorrente?: Decimal;
+  frequencia?: Frequencia | null;
+  /** Meses de vigência usados no valor do contrato (1–120, padrão 12). */
+  vigencia_meses?: number;
+  /** valor único + recorrente mensal × vigência. */
+  valor_contrato?: Decimal;
+  perda_observacao?: string | null;
+  /** true = valores calculados das condições comerciais (somente leitura no formulário). */
+  tem_itens?: boolean;
+  itens_qtd?: number;
+  /** `interesse` traz o código (baixo|medio|alto); este, o rótulo (Baixo/Médio/Alto). */
+  interesse_rotulo?: string | null;
   /** Objetivo e descrição da etapa atual (configurados no funil). */
   etapa_objetivo?: string | null;
   etapa_descricao?: string | null;
@@ -135,10 +182,71 @@ export interface OportunidadeDetalhe extends Oportunidade {
   propostas: number;
 }
 
+/** Condições comerciais: item (produto ou serviço) da oportunidade. total = qtd × unitário × (1 − desc). */
+export interface OportunidadeItem {
+  id: number;
+  oportunidade_id: number;
+  produto_id: number | null;
+  produto_nome?: string | null;
+  descricao: string;
+  quantidade: Decimal;
+  preco_unitario: Decimal;
+  desconto_pct: Decimal;
+  justificativa_desconto: string | null;
+  recorrente: boolean;
+  frequencia: Frequencia | null;
+  total: Decimal;
+  ordem: number;
+}
+
+/** GET /comercial/oportunidades/{id}/condicoes — itens + totais recalculados, com a fórmula. */
+export interface CondicoesComerciaisOut {
+  oportunidade_id: number;
+  itens: OportunidadeItem[];
+  valor_unico: Decimal;
+  valor_recorrente: Decimal;
+  frequencia: Frequencia | null;
+  valor_recorrente_mensal: Decimal;
+  valor_contrato: Decimal;
+  vigencia_meses: number;
+  formula: string;
+  /** oportunidade ganha: itens e valores não mudam */
+  bloqueado: boolean;
+  aviso?: string | null;
+}
+
+export interface OportunidadeItemEntrada {
+  produto_id?: number | null;
+  descricao?: string;
+  quantidade?: string;
+  preco_unitario?: string;
+  desconto_pct?: string;
+  justificativa_desconto?: string | null;
+  recorrente?: boolean;
+  frequencia?: Frequencia | null;
+}
+
+export type TipoEvento =
+  | "criada"
+  | "etapa"
+  | "ganha"
+  | "perdida"
+  | "reaberta"
+  | "proxima_acao"
+  | "proposta"
+  | "reuniao"
+  | "nota"
+  | "anotacao"
+  | "responsavel"
+  | "atividade"
+  | "atividade_concluida"
+  | "item"
+  | "email";
+
 export interface Evento {
   id: number;
   quando: string;
-  tipo: "criada" | "etapa" | "ganha" | "perdida" | "reaberta" | "proxima_acao" | "proposta" | "reuniao" | "nota";
+  tipo: string;
   texto: string;
   usuario_id: number | null;
   usuario_nome: string | null;
@@ -170,6 +278,32 @@ export interface OportunidadeEntrada {
   orcamento_concorrencia?: string | null;
   criterio_sucesso?: string | null;
   interesse?: string | null;
+  valor_recorrente?: string | null;
+  frequencia?: Frequencia | null;
+  valor_contrato?: string | null;
+  vigencia_meses?: number;
+}
+
+/** POST /comercial/oportunidades/{id}/perder (modal "Motivo de perda"). */
+export interface PerderEntrada {
+  motivo: string;
+  observacao: string | null;
+}
+
+/** POST /comercial/oportunidades/{id}/enviar-email — "Criar e-mail" no card da oportunidade. */
+export interface EmailOportunidadeIn {
+  para_pessoa_ids: number[];
+  cc: string[];
+  bcc: string[];
+  assunto: string;
+  corpo: string;
+  modelo_id: number | null;
+}
+
+/** GET /comercial/atividades/responsaveis — quem o usuário pode filtrar (todos = pode escolher "Todos"). */
+export interface ResponsaveisAtividades {
+  todos: boolean;
+  usuarios: { id: number; nome: string }[];
 }
 
 export interface Opcao {
@@ -189,7 +323,7 @@ export interface CampoOpcao {
 export interface OpcoesComerciais {
   empresas: Opcao[];
   pessoas: (Opcao & { empresa_id: number | null })[];
-  produtos: (Opcao & { preco_referencia: Decimal | null; recorrente: boolean })[];
+  produtos: (Opcao & { preco_referencia: Decimal | null; recorrente: boolean; frequencia?: Frequencia | null })[];
   oportunidades: (Opcao & { empresa_id: number | null; resultado: Resultado })[];
   funis: Funil[];
   campos: CampoOpcao[];
@@ -364,11 +498,22 @@ export interface Proposta {
   modelo_proposta_id?: number | null;
   /** só na proposta automática: ex. "IA desligada: escopo montado pelo cadastro do produto." */
   aviso?: string | null;
+  /** cópia das condições comerciais quando a proposta nasceu delas */
+  itens?: {
+    descricao: string;
+    quantidade: Decimal;
+    preco_unitario: Decimal;
+    desconto_pct: Decimal;
+    recorrente: boolean;
+    frequencia: Frequencia | null;
+    total: Decimal;
+  }[];
 }
 
 /** POST /comercial/oportunidades/{id}/proposta-automatica */
 export interface PropostaAutomaticaIn {
   modelo_proposta_id: number | null;
+  /** ignorado quando a oportunidade tem condições comerciais (os itens vão para a proposta) */
   produto_id: number | null;
   usar_ia: boolean;
 }
@@ -413,13 +558,23 @@ export const VARIAVEIS_PROPOSTA: { chave: string; rotulo: string }[] = [
 ];
 
 // ---------------------------------------------------------------------------------------------- metas e forecast
-export type IndicadorMeta = "receita_unica_ganha" | "mrr_novo" | "vendas_ganhas" | "atividades_concluidas";
+export type IndicadorMeta = "receita_unica_ganha" | "mrr_novo" | "vendas_ganhas" | "atividades_concluidas" | "taxa_conversao";
 
-export const INDICADORES_META: { valor: IndicadorMeta; rotulo: string; moeda: boolean }[] = [
-  { valor: "receita_unica_ganha", rotulo: "Receita única ganha", moeda: true },
-  { valor: "mrr_novo", rotulo: "MRR novo", moeda: true },
-  { valor: "vendas_ganhas", rotulo: "Vendas ganhas", moeda: false },
-  { valor: "atividades_concluidas", rotulo: "Atividades concluídas", moeda: false },
+export type UnidadeMeta = "moeda" | "numero" | "percentual";
+
+/** Cada indicador tem uma unidade fixa (validada também no servidor). */
+export const INDICADORES_META: { valor: IndicadorMeta; rotulo: string; moeda: boolean; unidade: UnidadeMeta }[] = [
+  { valor: "receita_unica_ganha", rotulo: "Receita única ganha", moeda: true, unidade: "moeda" },
+  { valor: "mrr_novo", rotulo: "MRR novo", moeda: true, unidade: "moeda" },
+  { valor: "vendas_ganhas", rotulo: "Vendas ganhas", moeda: false, unidade: "numero" },
+  { valor: "atividades_concluidas", rotulo: "Atividades concluídas", moeda: false, unidade: "numero" },
+  { valor: "taxa_conversao", rotulo: "Taxa de conversão", moeda: false, unidade: "percentual" },
+];
+
+export const UNIDADES_META: { valor: UnidadeMeta; rotulo: string }[] = [
+  { valor: "moeda", rotulo: "Valor (R$)" },
+  { valor: "numero", rotulo: "Número" },
+  { valor: "percentual", rotulo: "Percentual (%)" },
 ];
 
 export interface Meta {
@@ -441,6 +596,37 @@ export interface Meta {
   realizado: Decimal;
   percentual: Decimal | null;
   formula: string;
+  unidade?: UnidadeMeta;
+  /** quantas oportunidades e empresas compuseram o realizado */
+  oportunidades_qtd?: number;
+  empresas_qtd?: number;
+}
+
+/** GET /comercial/metas/{id} — a meta com as oportunidades e empresas que compuseram o realizado. */
+export interface MetaDetalhe extends Meta {
+  oportunidades: {
+    id: number;
+    titulo: string;
+    empresa_id: number | null;
+    empresa_nome: string | null;
+    responsavel_nome: string | null;
+    resultado: Resultado;
+    valor_unico: Decimal;
+    valor_recorrente_mensal: Decimal;
+    data: string | null;
+  }[];
+  empresas: { id: number; nome: string }[];
+}
+
+export interface OportunidadeForecast {
+  id: number;
+  titulo: string;
+  empresa_nome: string | null;
+  previsao_fechamento: string | null;
+  valor_recorrente: Decimal;
+  frequencia: Frequencia | null;
+  valor_contrato: Decimal;
+  responsavel_nome: string | null;
 }
 
 export interface Forecast {
@@ -452,6 +638,7 @@ export interface Forecast {
   por_etapa: { etapa: string; probabilidade: number; quantidade: number; valor: Decimal; ponderado: Decimal }[];
   formulas: Record<"pipeline_aberto" | "ponderado" | "mrr_potencial" | "sem_previsao", string>;
   limite: string;
+  oportunidades?: OportunidadeForecast[];
 }
 
 // ---------------------------------------------------------------------------------------------- desempenho
@@ -482,6 +669,15 @@ export interface Desempenho {
   ciclo_mediano: IndicadorCalculado;
   vendedores: VendedorDesempenho[];
   limites: string[];
+}
+
+/** GET /comercial/desempenho/filtros — equipes que o usuário pode ver (com gestor e membros). */
+export interface FiltrosDesempenho {
+  equipes: { id: number; nome: string; gestor_id: number | null; gestor_nome: string | null; membros: { id: number; nome: string }[] }[];
+  /** pessoas que o usuário pode filtrar */
+  responsaveis: { id: number; nome: string }[];
+  equipe_padrao_id: number | null;
+  todas: boolean;
 }
 
 export interface Evidencias {
@@ -583,9 +779,16 @@ export interface ModeloComunicacao {
   classificacao?: ClassificacaoModelo;
   assunto: string | null;
   conteudo: string;
-  status: "rascunho" | "revisado";
+  /** não aparece mais na tela (todos ficam "revisado") */
+  status?: "rascunho" | "revisado";
   ativo: boolean;
   variaveis: string[];
+}
+
+/** GET /comercial/modelos/variaveis — variáveis aceitas nos modelos de e-mail, organizadas. */
+export interface VariaveisModelos {
+  grupos: { nome: string; secoes: { nome: string; variaveis: { chave: string; rotulo: string }[] }[] }[];
+  observacoes?: string[];
 }
 
 export interface PreviaModelo {
@@ -614,6 +817,17 @@ export interface SaudeEtapa {
   probabilidade: number;
 }
 
+/** Linha da tabela Forecast do Hoje: realizado = ganhas no mês; previsão = Σ valor do contrato das abertas com previsão no mês. */
+export interface ForecastMes {
+  ano: number;
+  mes: number;
+  mes_nome?: string;
+  realizado: Decimal;
+  previsao: Decimal;
+  oportunidades: { id: number; titulo: string; empresa?: string | null; situacao?: "ganha" | "prevista" }[];
+  oportunidades_resumo?: string;
+}
+
 export interface Hoje {
   nome: string;
   hoje: string;
@@ -631,4 +845,13 @@ export interface Hoje {
   funil_nome: string | null;
   leitura: LeituraMomento;
   ia_ligada: boolean;
+  /** pendentes para hoje ou em atraso */
+  atividades_pendentes?: number;
+  /** Σ das abertas com previsão de fechamento no mês corrente */
+  proximas_vendas?: Decimal;
+  proximas_vendas_qtd?: number;
+  /** nome do mês corrente ("Novembro") */
+  proximas_vendas_mes?: string;
+  forecast?: ForecastMes[];
+  formulas?: Record<string, string>;
 }

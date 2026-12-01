@@ -3,8 +3,7 @@
 /**
  * GanhoDrawer — "Revisar fechamento" (protótipo `winForm`/`confirmWin`): prepara recebíveis em RASCUNHO e leva a
  * Financeiro › A receber. Não registra pagamento nem movimenta o caixa.
- * PerdaDrawer — perda com motivo obrigatório (lista da Governança de ajustes + "Outro" com texto livre) + concorrente +
- *   data de possível retomada. Nada é excluído. Sem a lista no servidor, o motivo é texto livre.
+ * PerdaModal — modal "Motivo de perda" (motivo da lista + anotação livre). Nada é excluído.
  */
 import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
@@ -13,6 +12,7 @@ import { useState } from "react";
 
 import { CampoDrawer, Drawer } from "@/components/flic/drawer";
 import { NativeSelect } from "@/components/flic/form";
+import { FormDialog } from "@/components/flic/form-dialog";
 import { notificar } from "@/components/flic/toast";
 import { useOpcoesLista } from "@/components/governanca/opcoes-lista";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { hojeISO } from "@/lib/format";
-import type { GanhoOut, Oportunidade } from "@/lib/tipos-comercial";
+import type { GanhoOut, Oportunidade, PerderEntrada } from "@/lib/tipos-comercial";
 
 import { CampoEmpresa, empresaDoTexto, lerForm, nulo, useInvalidarComercial, useOpcoes } from "./dados";
 
@@ -94,10 +94,12 @@ export function GanhoDrawer({ oportunidade: o, aberto, onFechar }: { oportunidad
   );
 }
 
-/** valor do "Outro" no select de motivos (nunca colide com um nome da lista) */
-const OUTRO = "__outro__";
-
-export function PerdaDrawer({
+/**
+ * PerdaModal — "Marcar como perdido": modal "Motivo de perda" com a lista de motivos (Governança de ajustes, ativos)
+ * obrigatória + Anotação livre (opcional) → `POST …/perder {motivo, observacao}`. Nada é excluído.
+ * Sem lista cadastrada, o motivo vira texto livre.
+ */
+export function PerdaModal({
   oportunidade: o,
   aberto,
   onFechar,
@@ -110,15 +112,16 @@ export function PerdaDrawer({
 }) {
   const invalidar = useInvalidarComercial();
   const { opcoes: motivos } = useOpcoesLista("motivo_perda");
-  const [escolha, setEscolha] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [observacao, setObservacao] = useState("");
   const comLista = motivos.length > 0;
-  const outro = !comLista || escolha === OUTRO;
   const fechar = () => {
-    setEscolha("");
+    setMotivo("");
+    setObservacao("");
     onFechar();
   };
   const perder = useMutation({
-    mutationFn: (corpo: Record<string, unknown>) => api.post<Oportunidade>(`/comercial/oportunidades/${o?.id}/perder`, corpo),
+    mutationFn: (corpo: PerderEntrada) => api.post<Oportunidade>(`/comercial/oportunidades/${o?.id}/perder`, corpo),
     onSuccess: () => {
       invalidar();
       notificar("Oportunidade encerrada como perdida. O histórico foi mantido.");
@@ -127,52 +130,41 @@ export function PerdaDrawer({
     },
   });
 
-  function enviar(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = lerForm(e.currentTarget);
-    const motivo = outro ? (f.motivo ?? "").trim() : escolha;
-    if (!motivo) {
-      notificar(outro ? "Descreva o motivo da perda" : "Escolha o motivo da perda");
-      return;
-    }
-    perder.mutate({ motivo, concorrente: nulo(f.concorrente), data_retomada: nulo(f.data_retomada) });
-  }
-
   return (
-    <Drawer aberto={aberto && !!o} onFechar={fechar} titulo="Registrar perda" descricao={o ? `${o.empresa_nome ?? "Sem empresa"} · ${o.titulo}` : undefined}>
-      {aberto && o && (
-        <form onSubmit={enviar}>
-          {comLista && (
-            <CampoDrawer rotulo="Motivo da perda" obrigatorio>
-              <NativeSelect value={escolha} onChange={(e) => setEscolha(e.target.value)} required>
-                <option value="">Escolha o motivo</option>
-                {motivos.map((m) => (
-                  <option key={m.id} value={m.nome}>
-                    {m.nome}
-                  </option>
-                ))}
-                <option value={OUTRO}>Outro</option>
-              </NativeSelect>
-            </CampoDrawer>
-          )}
-          {outro && (
-            <CampoDrawer rotulo={comLista ? "Qual motivo?" : "Motivo da perda"} obrigatorio>
-              <Textarea name="motivo" required />
-            </CampoDrawer>
-          )}
-          <CampoDrawer rotulo="Concorrente">
-            <Input name="concorrente" maxLength={200} />
-          </CampoDrawer>
-          <CampoDrawer rotulo="Data de possível retomada">
-            <Input name="data_retomada" type="date" />
-          </CampoDrawer>
-          <p className="mt-4 text-xs text-muted">Nada é excluído: a oportunidade fica encerrada, com histórico, e pode ser reaberta.</p>
-          <Button type="submit" className="mt-5" disabled={perder.isPending}>
-            {perder.isPending && <Loader2 className="animate-spin" />}
-            Registrar perda
-          </Button>
-        </form>
-      )}
-    </Drawer>
+    <FormDialog
+      open={aberto && !!o}
+      onOpenChange={(v) => !v && fechar()}
+      titulo="Motivo de perda"
+      descricao="Escolha um motivo de perda para esta negociação."
+      rotuloSalvar="Marcar perda"
+      salvando={perder.isPending}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!motivo.trim()) {
+          notificar(comLista ? "Escolha o motivo da perda" : "Descreva o motivo da perda");
+          return;
+        }
+        perder.mutate({ motivo: motivo.trim(), observacao: nulo(observacao) });
+      }}
+    >
+      <CampoDrawer rotulo="Motivo de perda" obrigatorio>
+        {comLista ? (
+          <NativeSelect value={motivo} onChange={(e) => setMotivo(e.target.value)} required>
+            <option value="">Selecione um motivo</option>
+            {motivos.map((m) => (
+              <option key={m.id} value={m.nome}>
+                {m.nome}
+              </option>
+            ))}
+          </NativeSelect>
+        ) : (
+          <Input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} required />
+        )}
+      </CampoDrawer>
+      <CampoDrawer rotulo="Anotação">
+        <Textarea value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={2000} rows={4} />
+      </CampoDrawer>
+      <p className="mt-4 text-xs text-muted">Nada é excluído: a oportunidade fica encerrada, com histórico, e pode ser reaberta.</p>
+    </FormDialog>
   );
 }

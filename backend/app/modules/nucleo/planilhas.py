@@ -115,13 +115,16 @@ def _colunas_fixas(objeto: str) -> tuple[Coluna, ...]:
             Coluna("Nome fantasia", "nome_fantasia", max_len=200, exemplo="Aurora"),
             Coluna("Segmento", "segmento", max_len=100, exemplo="Consultoria"),
             Coluna("Porte", "porte", max_len=30, exemplo="EPP"),
+            Coluna("Tamanho", "tamanho", max_len=60, exemplo="50 funcionários",
+                   ajuda="Texto livre (ex.: número de funcionários ou faturamento)."),
             Coluna("Site", "site", max_len=300, exemplo="https://aurora.com.br"),
             Coluna("E-mail financeiro", "email_financeiro", "email", max_len=200, legada=True),
             Coluna("Telefone", "telefone", max_len=30, exemplo="(11) 3333-4444"),
             Coluna("Papéis", "papeis", "papeis", opcoes=PAPEIS, formato="prospect, cliente, fornecedor, parceiro",
                    exemplo="cliente", ajuda="Um ou mais, separados por vírgula. Papéis informados são acrescentados "
                                         "(nenhum é removido). Sem papel, a empresa nova nasce como prospect."),
-            Coluna("Origem", "origem", max_len=100, exemplo="Indicação"),
+            Coluna("Origem", "origem", max_len=100, exemplo="Indicação",
+                   ajuda="Uma das origens da Governança de ajustes (valor fora da lista é aceito e aparece no cadastro)."),
             Coluna("Observações", "observacoes", exemplo=""),
             *ENDERECO,
         )
@@ -154,6 +157,8 @@ def _colunas_fixas(objeto: str) -> tuple[Coluna, ...]:
                    ajuda="Outros e-mails da pessoa, separados por ponto e vírgula. Célula preenchida substitui os "
                          "e-mails adicionais atuais (o principal fica)."),
             Coluna("Telefone", "telefone", max_len=30, exemplo="(11) 97777-6666", ajuda="Telefone principal."),
+            Coluna("Nome no WhatsApp", "whatsapp_nome", max_len=120, exemplo="Paula M.",
+                   ajuda="Como a pessoa aparece no WhatsApp."),
             Coluna("Telefones adicionais", "telefones_adicionais", "lista_texto", formato="Separados por ;",
                    exemplo="(11) 3333-4444",
                    ajuda="Outros telefones, separados por ponto e vírgula. Célula preenchida substitui os telefones "

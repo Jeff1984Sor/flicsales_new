@@ -222,7 +222,7 @@ def test_modelo_com_variaveis_e_previa(client, gestor, demo):
                                                             "conteudo": "x"})
     assert r.status_code == 422
     r = client.patch(f"{API}/modelos/{m['id']}", headers=gestor, json={"status": "rascunho"})
-    assert r.status_code == 200 and r.json()["status"] == "rascunho"
+    assert r.status_code == 200 and r.json()["status"] == "revisado"  # parte 4: status aceito e ignorado
     assert client.patch(f"{API}/modelos/999", headers=gestor, json={"nome": "x"}).status_code == 404
 
 

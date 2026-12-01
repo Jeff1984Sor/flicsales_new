@@ -73,6 +73,10 @@ export interface PerfilAcessoOut {
   administrador: boolean;
   sistema: boolean;
   somente_meus_registros?: boolean;
+  /** ver atividades de outros responsáveis (padrão true; desligado = só as suas e as das equipes que gere) */
+  ver_atividades_outros?: boolean;
+  /** ver metas, forecast e desempenho de todas as pessoas e equipes (padrão true) */
+  ver_todas_equipes?: boolean;
   permissoes: string[];
   qtd_usuarios: number;
 }
@@ -83,6 +87,8 @@ export interface PerfilAcessoIn {
   cor: string | null;
   administrador: boolean;
   somente_meus_registros: boolean;
+  ver_atividades_outros?: boolean;
+  ver_todas_equipes?: boolean;
   permissoes: string[];
 }
 

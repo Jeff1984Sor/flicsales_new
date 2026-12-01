@@ -27,6 +27,10 @@ class PerfilAcesso(Base, Timestamped):
     sistema: Mapped[bool] = mapped_column(Boolean, default=False)  # o Gestor padrão não pode ser excluído
     # Quem usa o perfil só enxerga os registros de que é RESPONSÁVEL (opção do perfil Comercial). Ver app.core.escopo.
     somente_meus_registros: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # 0010: ver atividades de outros responsáveis (desligado = só as suas e as das equipes que gere)
+    ver_atividades_outros: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # 0010: metas, forecast e desempenho de todas as pessoas/equipes (desligado = só as suas e as das equipes que gere)
+    ver_todas_equipes: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     permissoes: Mapped[list[str]] = mapped_column(JSON, default=list)
 
 

@@ -2,15 +2,12 @@
 
 /**
  * Selo de mensagens não lidas do Chat interno, no item da lateral (GET /comercial/chat/nao-lidas a cada 30 s,
- * silencioso: se a rota falhar, o selo simplesmente não aparece).
+ * silencioso: se a rota falhar, o selo simplesmente não aparece). O chat é livre para qualquer usuário logado.
  */
-import { useAuth } from "@/lib/auth";
-
 import { useNaoLidas } from "./dados";
 
 export function SeloNaoLidas() {
-  const { podeVer } = useAuth();
-  const { data } = useNaoLidas(podeVer("comercial.comunicacoes"));
+  const { data } = useNaoLidas(true);
   const total = data?.total ?? 0;
   if (total <= 0) return null;
   return (

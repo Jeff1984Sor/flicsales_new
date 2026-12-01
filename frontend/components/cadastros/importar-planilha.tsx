@@ -172,7 +172,6 @@ export function DrawerImportarPlanilha({ objeto, aberto, onFechar }: { objeto: O
     <Drawer
       aberto={aberto}
       onFechar={fechar}
-      largura={560}
       rotulo={`MIGRAÇÃO / ${ROTULO[objeto].toUpperCase()}`}
       titulo="Importar planilha"
       descricao="Baixe o modelo, preencha e envie. Simulamos antes de gravar."

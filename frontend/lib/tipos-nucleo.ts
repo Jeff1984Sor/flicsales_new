@@ -38,7 +38,8 @@ export const ROTULO_TIPO_CAMPO: Record<TipoCampo, string> = {
 /** Tipos oferecidos na criação de campo, na ordem da tela. */
 export const TIPOS_CAMPO_CRIACAO: TipoCampo[] = ["texto", "data", "numero", "moeda", "lista", "multipla", "link"];
 
-/** Origem da empresa: lista sugerida (o backend aceita qualquer texto; valor antigo aparece como opção). */
+/** Origem da empresa: desde 11/2026 vem da lista `origem` da Governança de ajustes (`SelectLista tipo="origem"`).
+ * Mantida só como referência das origens padrão. */
 export const ORIGENS_EMPRESA = [
   "Indicação",
   "Site / formulário",
@@ -72,7 +73,7 @@ export const ROTULO_OBJETO: Record<ObjetoCampo, string> = { empresa: "Empresa", 
 export const ABAS_OBJETO_CAMPO: { valor: ObjetoCampo; rotulo: string }[] = [
   { valor: "oportunidade", rotulo: "Oportunidades" },
   { valor: "empresa", rotulo: "Empresas" },
-  { valor: "pessoa", rotulo: "Contatos" },
+  { valor: "pessoa", rotulo: "Pessoas" },
   { valor: "produto", rotulo: "Produtos e serviços" },
 ];
 
@@ -104,6 +105,8 @@ export interface Empresa extends Endereco {
   nome_fantasia: string | null;
   segmento: string | null;
   porte: string | null;
+  /** texto livre ao lado do porte (11/2026) */
+  tamanho?: string | null;
   site: string | null;
   /** fora da tela desde 11/2026 (a coluna continua no banco) */
   email_financeiro?: string | null;
@@ -119,6 +122,9 @@ export interface Empresa extends Endereco {
   categoria_padrao_nome: string | null;
   condicao_habitual: string | null;
   ativo: boolean;
+  /** empresa absorvida por uma união (Qualidade de dados): sai das listas; aponta para a principal */
+  unida_em_id?: number | null;
+  unida_em_nome?: string | null;
   criado_em: string;
   /** relacionamentos no escopo do perfil: oportunidades e títulos a receber não cancelados.
    * null = o perfil não vê aquele módulo (mostre "—"). */
@@ -148,6 +154,7 @@ export interface EmpresaEntrada extends Endereco {
   nome_fantasia?: string | null;
   segmento?: string | null;
   porte?: string | null;
+  tamanho?: string | null;
   site?: string | null;
   telefone?: string | null;
   endereco?: string | null;
@@ -173,6 +180,11 @@ export interface Pessoa extends Endereco {
   email: string | null;
   /** espelha o telefone principal de `telefones` */
   telefone: string | null;
+  /** nome do usuário no WhatsApp (11/2026) */
+  whatsapp_nome?: string | null;
+  /** pessoa absorvida por uma união (Qualidade de dados) */
+  unida_em_id?: number | null;
+  unida_em_nome?: string | null;
   /** vários telefones/e-mails, exatamente um principal (ausentes em backend antigo) */
   telefones?: TelefonePessoa[];
   emails?: EmailPessoa[];
@@ -392,6 +404,80 @@ export interface MesclaResultado {
   empresa: Empresa;
   movidos: Record<string, number>;
   mensagem: string;
+}
+
+// ------------------------------------------------------------------ Qualidade de dados (Núcleo › Administração)
+// Rotas `/nucleo/qualidade/*` (ver docs/contrato-parte4.md › Pedidos F-Núcleo → B-Núcleo).
+export type TipoCadastroQualidade = "empresa" | "pessoa";
+
+export interface ResumoQualidade {
+  duplicidades: number;
+  incompletos: number;
+  vinculos: number;
+}
+
+export interface RegistroDuplicado {
+  id: number;
+  nome: string;
+  documento: string | null;
+  email?: string | null;
+  telefone?: string | null;
+  oportunidades: number;
+  contatos: number;
+  recebiveis: number;
+  /** campos comparáveis (rótulo → valor) para "Revisar união" */
+  campos?: Record<string, string | null>;
+}
+
+export interface GrupoDuplicidade {
+  tipo: TipoCadastroQualidade;
+  /** "Mesmo CNPJ", "Nome parecido", "Mesmo e-mail", "Mesmo telefone" */
+  motivo: string;
+  registros: RegistroDuplicado[];
+}
+
+export interface UnirEntrada {
+  tipo: TipoCadastroQualidade;
+  principal_id: number;
+  absorvido_id: number;
+  completar_vazios: boolean;
+}
+
+export interface UniaoResultado {
+  uniao_id: number;
+  resumo: Record<string, number>;
+  mensagem: string;
+}
+
+export interface DadoIncompleto {
+  tipo: TipoCadastroQualidade;
+  id: number;
+  nome: string;
+  falta: string;
+  impacto: string;
+}
+
+export interface VinculoRevisar {
+  tipo: "comunicacao" | "atividade" | "contato_oportunidade";
+  id: number;
+  titulo: string;
+  /** pode ter trechos em **negrito** */
+  texto: string;
+  /** rota do front que abre o registro */
+  abrir_href: string | null;
+}
+
+export interface UniaoRevisada {
+  id: number;
+  tipo: TipoCadastroQualidade;
+  /** instante */
+  criado_em: string;
+  usuario_nome: string | null;
+  principal_id: number;
+  principal_nome: string | null;
+  absorvido_id: number;
+  absorvido_nome: string;
+  resumo: Record<string, number>;
 }
 
 export interface ItemBusca {

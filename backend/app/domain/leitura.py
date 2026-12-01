@@ -2,7 +2,8 @@
 
 Prioridades, nesta ordem (desempate estável: maior valor/atraso primeiro, depois id):
   1. recebíveis vencidos (a receber, aberto/parcial, vencimento < hoje)
-  2. oportunidades abertas sem próxima ação
+  2. oportunidades abertas sem próxima ação (parte 4: com `atividade_pendente` informado, "sem próxima ação" =
+     sem atividade pendente vinculada; sem ele, vale o texto antigo `proxima_acao`)
   3. oportunidades abertas além do limite de dias da etapa
   4. atividades pendentes com prazo vencido
 
@@ -49,6 +50,13 @@ class OportunidadeResumo:
     entrou_etapa_em: date | None = None
     limite_dias: int | None = None
     resultado: str = "aberta"
+    # parte 4: há atividade PENDENTE vinculada? None = não informado (usa o texto `proxima_acao`, compatibilidade)
+    atividade_pendente: bool | None = None
+
+    def sem_proxima_acao(self) -> bool:
+        if self.atividade_pendente is not None:
+            return not self.atividade_pendente
+        return not (self.proxima_acao or "").strip()
 
 
 @dataclass(frozen=True)
@@ -89,10 +97,11 @@ def _achados(hoje: date, titulos: list[TituloResumo], oportunidades: list[Oportu
                                     direcao=t.direcao)))
     abertas = [o for o in oportunidades if o.resultado == "aberta"]
     for o in abertas:
-        if not (o.proxima_acao or "").strip():
+        if o.sem_proxima_acao():
+            falta = "sem atividade pendente vinculada" if o.atividade_pendente is not None else "sem próxima ação"
             out.append(Achado(2, dinheiro(o.valor), o.id, "oportunidade",
                               f"{o.titulo}{f' ({o.empresa})' if o.empresa else ''} em {o.etapa or 'aberto'}: "
-                              f"{formatar_brl(o.valor)} sem próxima ação",
+                              f"{formatar_brl(o.valor)} {falta}",
                               f"Comercial › Oportunidades › #{o.id}",
                               _acao("criar_atividade", f"Definir próxima ação para {o.titulo}", "oportunidade", o.id,
                                     assunto=f"Definir próxima ação: {o.titulo}", tipo="tarefa", prazo=hoje.isoformat(),

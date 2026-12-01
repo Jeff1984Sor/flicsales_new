@@ -2,9 +2,9 @@
 
 /**
  * TelaGovernanca — Núcleo › Administração › "Governança de ajustes" (`/nucleo/governanca`, permissão
- * `nucleo.administracao`). Abas: Segmentos · Portes · Motivos de perda (listas de opção) · Produtos e serviços (a mesma
+ * `nucleo.administracao`). Abas: Segmentos · Portes · Origem · Motivos de perda (listas de opção) · Produtos e serviços (a mesma
  * tela de produtos dos cadastros) · Modelos de e-mail (os modelos de comunicação, com classificação).
- * Lê `?aba=segmentos|portes|motivos|produtos|modelos&id=` (o `id` abre um produto): envolva a página em <Suspense>.
+ * Lê `?aba=segmentos|portes|origem|motivos|produtos|modelos&id=` (o `id` abre um produto): envolva a página em <Suspense>.
  */
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -18,10 +18,11 @@ import { cn } from "@/lib/utils";
 
 import { TelaOpcoesLista } from "./tela-opcoes-lista";
 
-type Aba = "segmentos" | "portes" | "motivos" | "produtos" | "modelos";
+type Aba = "segmentos" | "portes" | "origem" | "motivos" | "produtos" | "modelos";
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: "segmentos", rotulo: "Segmentos" },
   { id: "portes", rotulo: "Portes" },
+  { id: "origem", rotulo: "Origem" },
   { id: "motivos", rotulo: "Motivos de perda" },
   { id: "produtos", rotulo: "Produtos e serviços" },
   { id: "modelos", rotulo: "Modelos de e-mail" },
@@ -64,6 +65,7 @@ export function TelaGovernanca() {
       <div role="tabpanel">
         {aba === "segmentos" && <TelaOpcoesLista key="segmento" tipo="segmento" />}
         {aba === "portes" && <TelaOpcoesLista key="porte" tipo="porte" />}
+        {aba === "origem" && <TelaOpcoesLista key="origem" tipo="origem" />}
         {aba === "motivos" && <TelaOpcoesLista key="motivo_perda" tipo="motivo_perda" />}
         {aba === "produtos" &&
           (podeVer("nucleo.cadastros") ? (

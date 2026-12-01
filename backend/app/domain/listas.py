@@ -1,6 +1,6 @@
-"""Listas da Governança de ajustes (contrato Núcleo parte 2, §6): segmentos e portes da empresa e motivos de perda da
-oportunidade. Funções puras. Nada se exclui: opção usada é inativada. `empresa.segmento`, `empresa.porte` e
-`oportunidade.motivo_perda` continuam texto (a lista só alimenta os selects).
+"""Listas da Governança de ajustes (contrato Núcleo parte 2, §6; parte 4 §1.1): segmentos, portes e origens da empresa
+e motivos de perda da oportunidade. Funções puras. Nada se exclui: opção usada é inativada. `empresa.segmento`, `empresa.porte`,
+`empresa.origem` e `oportunidade.motivo_perda` continuam texto (a lista só alimenta os selects).
 """
 
 import re
@@ -8,21 +8,22 @@ import re
 from app.domain import RegraViolada
 from app.domain.cadastro import chave_de_nome
 
-TIPOS = ("segmento", "porte", "motivo_perda")
-ROTULO = {"segmento": "segmento", "porte": "porte", "motivo_perda": "motivo de perda"}
-LIMITE_NOME = {"segmento": 100, "porte": 30, "motivo_perda": 120}
+TIPOS = ("segmento", "porte", "origem", "motivo_perda")
+ROTULO = {"segmento": "segmento", "porte": "porte", "origem": "origem", "motivo_perda": "motivo de perda"}
+LIMITE_NOME = {"segmento": 100, "porte": 30, "origem": 100, "motivo_perda": 120}
 
 # valores iniciais (a migração 0006 também traz os valores já usados nos dados)
 PADROES: dict[str, tuple[str, ...]] = {
     "porte": ("ME", "EPP", "Médio", "Grande"),
     "segmento": ("Consultoria", "Serviços", "Gestão", "Tecnologia", "Indústria", "Varejo", "Saúde", "Educação"),
+    "origem": ("Indicação", "Site", "Evento", "Prospecção ativa", "Parceiro"),
     "motivo_perda": ("Preço", "Concorrente", "Sem orçamento", "Sem resposta", "Fora do momento", "Escopo não atende"),
 }
 
 
 def validar_tipo(tipo: str) -> str:
     if tipo not in TIPOS:
-        raise RegraViolada("Lista inválida. Use segmento, porte ou motivo_perda.")
+        raise RegraViolada("Lista inválida. Use segmento, porte, origem ou motivo_perda.")
     return tipo
 
 

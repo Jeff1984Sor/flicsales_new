@@ -71,15 +71,18 @@ def destinatarios_liberados(db: Session, destinatarios: list[str], *, origem: st
 
 
 def enviar_por_usuario(db: Session, usuario: Usuario, *, para: list[str], cc: list[str] | None = None, assunto: str,
-                       corpo: str, anexos: list[tuple[str, bytes, str]] | None = None) -> dom.Mensagem:
-    """Envia em nome de `usuario`. Devolve a mensagem normalizada (destinatários minúsculos, sem repetição)."""
-    m = dom.validar_mensagem(para=para, cc=cc, assunto=assunto, corpo=corpo)
-    dom.conferir_opt_out(m.para + m.cc, contatos_com_opt_out(db))
+                       corpo: str, anexos: list[tuple[str, bytes, str]] | None = None,
+                       bcc: list[str] | None = None) -> dom.Mensagem:
+    """Envia em nome de `usuario`. Devolve a mensagem normalizada (destinatários minúsculos, sem repetição).
+    `bcc` (opcional, parte 4): cópia oculta — não aparece no cabeçalho, só na entrega; opt-out vale igual."""
+    m = dom.validar_mensagem(para=para, cc=cc, assunto=assunto, corpo=corpo, bcc=bcc)
+    dom.conferir_opt_out(m.para + m.cc + m.bcc, contatos_com_opt_out(db))
     if not via_de_envio(db, usuario).pode_enviar:
         raise RegraViolada(SEM_SMTP)
     erros: list[str] = []
+    extra = {"cco": m.bcc} if m.bcc else {}  # sem Cco, a chamada fica igual à de antes
     ok = mail.enviar(m.para, m.assunto, m.corpo, db=db, cc=m.cc or None, anexos=anexos, remetente=usuario,
-                     erros=erros)
+                     erros=erros, **extra)
     if not ok:
         raise RegraViolada(f"Não foi possível enviar o e-mail: {erros[0] if erros else 'tente novamente.'}")
     return m

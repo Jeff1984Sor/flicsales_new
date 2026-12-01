@@ -1,7 +1,8 @@
 """Chat interno do Comercial (contrato parte 3, §6) — /api/comercial/chat/*.
 
-Permissão: TODAS as rotas exigem só `comercial.comunicacoes.ver` (conversar não é editar registro de negócio; criar
-grupo também). Quem não participa de uma conversa recebe 404 (não revela que ela existe).
+Permissão (parte 4, §1.7): o chat virou módulo próprio — TODAS as rotas são livres para qualquer usuário logado (o
+Financeiro também conversa). Cada um só vê as conversas de que participa: quem não participa recebe 404 (não revela
+que ela existe). Vincular um registro à mensagem continua exigindo poder ver o registro.
 Regras puras em app/domain/chat.py. Mensagens não são auditadas uma a uma (é conversa) e nunca se apagam; criar
 conversa, adicionar participante e sair do grupo vão para o Histórico de ações.
 O texto do chat é dado: a IA não lê o chat interno nesta fase.
@@ -30,7 +31,7 @@ from app.modules.comercial.models import (
 )
 from app.modules.nucleo.models import Empresa, Pessoa
 
-adicionar_regras([("*", r"/comercial/chat", "comercial.comunicacoes.ver")])
+adicionar_regras([("*", r"/comercial/chat/", None)])  # livre para qualquer logado (parte 4, §1.7)
 
 router = APIRouter(prefix="/chat", tags=["comercial-chat"])
 

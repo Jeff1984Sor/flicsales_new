@@ -2,7 +2,7 @@
 
 /**
  * Núcleo › Administração (protótipo `admin()`): cartões de governança, nesta ordem: Usuários e perfis · Identidade ·
- * Categorias e contas · Qualidade dos dados · Governança de ajustes. Configuração da IA e Plano e consumo moram no
+ * Categorias e contas · Qualidade de dados · Governança de ajustes. Configuração da IA e Plano e consumo moram no
  * módulo Assistente; a Auditoria fica no menu lateral do Núcleo.
  */
 import { ChevronRight, Database, FolderTree, ListTree, Palette, ShieldCheck, type LucideIcon } from "lucide-react";
@@ -24,10 +24,16 @@ const CARTOES: Cartao[] = [
   { titulo: "Usuários e perfis", texto: "Quem entra, com qual perfil e escopo de registros. Equipes e e-mail de envio.", icone: ShieldCheck, href: "/configuracoes/usuarios", recurso: "nucleo.administracao" },
   { titulo: "Identidade", texto: "Nome, logo, cores e assinatura padrão de e-mail.", icone: Palette, href: "/configuracoes/identidade", recurso: "configuracoes" },
   { titulo: "Categorias e contas", texto: "Plano de categorias, centros de custo e contas financeiras.", icone: FolderTree, href: "/financeiro/categorias", recurso: "financeiro.cadastros" },
-  { titulo: "Qualidade dos dados", texto: "Duplicidades e mesclagem revisada, preservando vínculos.", icone: Database, href: "/nucleo/cadastros", recurso: "nucleo.cadastros" },
+  {
+    titulo: "Qualidade de dados",
+    texto: "Duplicidades, dados incompletos e vínculos a revisar, com união revisada que preserva o histórico.",
+    icone: Database,
+    href: "/nucleo/qualidade",
+    recurso: "nucleo.administracao",
+  },
   {
     titulo: "Governança de ajustes",
-    texto: "Segmentos, portes, motivos de perda, produtos e serviços e modelos de e-mail.",
+    texto: "Segmentos, portes, origem, motivos de perda, produtos e serviços e modelos de e-mail.",
     icone: ListTree,
     href: "/nucleo/governanca",
     recurso: "nucleo.administracao",

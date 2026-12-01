@@ -426,6 +426,13 @@ def listar_perfis(ctx: Ctx):
     return [_perfil_out(ctx, p) for p in lista]
 
 
+def _foto_perfil(p: PerfilAcesso) -> dict:
+    """O que a auditoria guarda do perfil (antes → depois)."""
+    return {"nome": p.nome, "descricao": p.descricao, "cor": p.cor, "administrador": p.administrador,
+            "somente_meus_registros": p.somente_meus_registros, "ver_atividades_outros": p.ver_atividades_outros,
+            "ver_todas_equipes": p.ver_todas_equipes, "permissoes": list(p.permissoes or [])}
+
+
 def _salvar_perfil(ctx, p: PerfilAcesso, dados: PerfilAcessoIn) -> None:
     if ctx.db.scalar(select(PerfilAcesso.id).where(PerfilAcesso.id != (p.id or 0),
                                                    func.lower(PerfilAcesso.nome) == dados.nome.strip().lower())):
@@ -435,6 +442,9 @@ def _salvar_perfil(ctx, p: PerfilAcesso, dados: PerfilAcessoIn) -> None:
     p.nome, p.descricao, p.cor = dados.nome.strip(), dados.descricao, dados.cor
     p.administrador = dados.administrador
     p.somente_meus_registros = dados.somente_meus_registros and not dados.administrador
+    # administrador ignora as duas opções (vê tudo): grava o padrão para não confundir a tela
+    p.ver_atividades_outros = dados.ver_atividades_outros or dados.administrador
+    p.ver_todas_equipes = dados.ver_todas_equipes or dados.administrador
     p.permissoes = [] if dados.administrador else normalizar(dados.permissoes)
     ctx.db.flush()
     # permissões mudaram: quem usa o perfil precisa de um novo token
@@ -447,7 +457,7 @@ def criar_perfil(dados: PerfilAcessoIn, ctx: Ctx):
     p = PerfilAcesso(nome=dados.nome)
     ctx.db.add(p)
     _salvar_perfil(ctx, p, dados)
-    ctx.auditar("perfil_acesso.criar", "perfil_acesso", p.id, descricao=p.nome, depois={"permissoes": p.permissoes})
+    ctx.auditar("perfil_acesso.criar", "perfil_acesso", p.id, descricao=p.nome, depois=_foto_perfil(p))
     ctx.db.commit()
     return _perfil_out(ctx, p)
 
@@ -455,12 +465,12 @@ def criar_perfil(dados: PerfilAcessoIn, ctx: Ctx):
 @router.put("/perfis/{pid}", response_model=PerfilAcessoOut)
 def alterar_perfil(pid: int, dados: PerfilAcessoIn, ctx: Ctx):
     p = _perfil(ctx, pid)
-    antes = {"nome": p.nome, "administrador": p.administrador, "permissoes": list(p.permissoes or [])}
+    antes = _foto_perfil(p)
     if p.administrador and not dados.administrador and ctx.usuario.perfil_acesso_id == p.id:
         raise HTTPException(400, "Você usa este perfil: tirar o acesso total dele tiraria o seu também.")
     _salvar_perfil(ctx, p, dados)
-    ctx.auditar("perfil_acesso.alterar", "perfil_acesso", p.id, descricao=p.nome, antes=antes,
-                depois={"nome": p.nome, "administrador": p.administrador, "permissoes": p.permissoes})
+    a, d = audit.diff(antes, _foto_perfil(p))
+    ctx.auditar("perfil_acesso.alterar", "perfil_acesso", p.id, descricao=p.nome, antes=a, depois=d)
     ctx.db.commit()
     return _perfil_out(ctx, p)
 
@@ -475,6 +485,7 @@ def duplicar_perfil(pid: int, ctx: Ctx):
         nome, n = f"{base.nome} (cópia {n})", n + 1
     p = PerfilAcesso(nome=nome, descricao=base.descricao, cor=base.cor, administrador=False,
                      somente_meus_registros=base.somente_meus_registros,
+                     ver_atividades_outros=base.ver_atividades_outros, ver_todas_equipes=base.ver_todas_equipes,
                      permissoes=sorted(TODAS) if base.administrador else list(base.permissoes or []))
     ctx.db.add(p)
     ctx.db.flush()

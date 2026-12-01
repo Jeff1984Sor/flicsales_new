@@ -16,7 +16,7 @@ TipoCampo = Literal["texto", "numero", "moeda", "data", "sim_nao", "lista", "mul
 ObjetoCampo = Literal["empresa", "pessoa", "oportunidade", "produto"]
 TipoDesconto = Literal["percentual", "valor"]
 Frequencia = Literal["diaria", "semanal", "mensal", "semestral", "anual"]
-TipoLista = Literal["segmento", "porte", "motivo_perda"]
+TipoLista = Literal["segmento", "porte", "origem", "motivo_perda"]
 
 
 class Entrada(BaseModel):
@@ -80,6 +80,7 @@ class _EmpresaCampos(_EnderecoCampos):
     nome_fantasia: str | None = Field(default=None, max_length=200)
     segmento: str | None = Field(default=None, max_length=100)
     porte: str | None = Field(default=None, max_length=30)
+    tamanho: str | None = Field(default=None, max_length=60)  # 0010: texto livre ao lado do porte
     site: str | None = Field(default=None, max_length=300)
     email_financeiro: str | None = Field(default=None, max_length=200)
     telefone: str | None = Field(default=None, max_length=30)
@@ -109,6 +110,7 @@ class EmpresaSaida(_EnderecoSaida, _ReceitaSaida, Saida):
     nome_fantasia: str | None
     segmento: str | None
     porte: str | None
+    tamanho: str | None = None
     site: str | None
     email_financeiro: str | None
     telefone: str | None
@@ -123,6 +125,9 @@ class EmpresaSaida(_EnderecoSaida, _ReceitaSaida, Saida):
     categoria_padrao_nome: str | None = None
     condicao_habitual: str | None
     ativo: bool
+    # 0010 (Qualidade de dados): absorvida por uma união → some das listas; abrir por id mostra "unida em X"
+    unida_em_id: int | None = None
+    unida_em_nome: str | None = None
     criado_em: datetime
     # None = o perfil não vê (oportunidades: comercial.oportunidades.ver; títulos/saldo: financeiro.titulos.ver)
     oportunidades: int | None = 0
@@ -196,6 +201,8 @@ class _PessoaCampos(_EnderecoCampos):
     cargo: str | None = Field(default=None, max_length=120)
     email: str | None = Field(default=None, max_length=200)
     telefone: str | None = Field(default=None, max_length=30)
+    whatsapp_nome: str | None = Field(default=None, max_length=120)  # 0010: nome do usuário no WhatsApp
+    # 0010: a tela não manda mais o responsável do contato (a API continua aceitando)
     responsavel_id: int | None = None
     canal_preferido: Canal | None = None
     observacoes: str | None = None
@@ -226,6 +233,7 @@ class PessoaSaida(_EnderecoSaida, Saida):
     cargo: str | None
     email: str | None
     telefone: str | None
+    whatsapp_nome: str | None = None
     responsavel_id: int | None
     responsavel_nome: str | None = None
     canal_preferido: str | None
@@ -237,6 +245,8 @@ class PessoaSaida(_EnderecoSaida, Saida):
     telefones: list[dict[str, Any]] = []  # [{numero, tipo, principal}] — o principal primeiro
     emails: list[dict[str, Any]] = []  # [{email, tipo, principal}] — o principal primeiro
     ativo: bool
+    unida_em_id: int | None = None  # 0010: absorvida por uma união (some das listas)
+    unida_em_nome: str | None = None
 
 
 # ------------------------------------------------------------------------------------------------- produto
@@ -640,3 +650,119 @@ class GrupoBusca(BaseModel):
 class BuscaSaida(BaseModel):
     termo: str
     grupos: list[GrupoBusca]
+
+
+# ------------------------------------------------------------------------------------------------- qualidade (parte 4)
+TipoCadastro = Literal["empresa", "pessoa"]
+
+
+class QualidadeResumo(BaseModel):
+    """Os 3 KPIs da tela: grupos de duplicidade, cadastros incompletos (distintos) e registros com vínculo a revisar."""
+
+    duplicidades: int
+    incompletos: int
+    vinculos: int
+
+
+class CadastroDuplicado(BaseModel):
+    id: int
+    nome: str
+    documento: str | None = None  # CNPJ/CPF (pessoa: null)
+    email: str | None = None  # empresa: e-mail financeiro; pessoa: e-mail principal
+    telefone: str | None = None
+    detalhe: str | None = None  # empresa: nome fantasia; pessoa: nome da empresa
+    oportunidades: int = 0
+    contatos: int = 0  # empresa: pessoas ativas; pessoa: 0
+    recebiveis: int = 0  # empresa: títulos a receber não cancelados; pessoa: 0
+    contagens_texto: str = ""  # "2 oportunidades · 1 contato · 0 recebíveis"
+    campos: dict[str, str | None] = {}  # {rótulo: valor} dos campos comparáveis (Revisar união)
+    href: str
+
+
+class GrupoDuplicidade(BaseModel):
+    tipo: TipoCadastro
+    motivo: str  # "Mesmo CNPJ", "Mesmo CPF", "Mesmo nome", "Nome parecido", "Mesmo e-mail", "Mesmo telefone"
+    forca: float
+    ids: list[int]
+    registros: list[CadastroDuplicado]  # ≥ 2
+
+
+class CampoComparado(BaseModel):
+    campo: str
+    rotulo: str
+    principal: str | None
+    absorvido: str | None
+    completavel: bool  # vazio no principal e preenchido no absorvido
+
+
+class ComparacaoSaida(BaseModel):
+    tipo: TipoCadastro
+    principal: CadastroDuplicado
+    absorvido: CadastroDuplicado
+    campos: list[CampoComparado]
+    aviso: str
+
+
+class UnirIn(Entrada):
+    tipo: TipoCadastro
+    principal_id: int
+    absorvido_id: int
+    # completar_vazios (padrão true): campos vazios do principal recebem os do absorvido; false = nenhum.
+    # `completar` (opcional) escolhe quais campos completar e tem prioridade sobre completar_vazios.
+    completar_vazios: bool = True
+    completar: list[str] | None = None
+
+
+class UniaoSaida(BaseModel):
+    id: int
+    tipo: TipoCadastro
+    principal_id: int
+    principal_nome: str | None
+    absorvido_id: int
+    absorvido_nome: str
+    resumo: dict[str, int]  # {tabela.coluna: vínculos movidos}
+    detalhes: dict[str, Any] = {}  # {"movidos", "descartados" (já no principal), "completados", "absorvido_documento"}
+    total_movidos: int
+    usuario_nome: str | None
+    criado_em: datetime
+
+
+class UnirSaida(BaseModel):
+    uniao_id: int
+    resumo: dict[str, int]  # {tabela.coluna: vínculos movidos}
+    mensagem: str
+    uniao: UniaoSaida
+
+
+class ManterSeparadosIn(Entrada):
+    """Par `a_id`/`b_id` ou `ids` (todos os pares entre eles ficam "separados")."""
+
+    tipo: TipoCadastro
+    a_id: int | None = None
+    b_id: int | None = None
+    ids: list[int] | None = Field(default=None, max_length=50)
+
+
+class PendenciaSaida(BaseModel):
+    tipo: TipoCadastro
+    id: int
+    nome: str
+    registro: str  # = nome (compatibilidade)
+    falta: str
+    impacto: str
+    campo: str | None = None
+    href: str
+
+
+class VinculoSaida(BaseModel):
+    tipo: Literal["comunicacao", "atividade", "contato_oportunidade"]
+    id: int  # comunicação, atividade ou pessoa
+    titulo: str
+    texto: str  # "A comunicação é de **Horizonte Gestão**, mas está vinculada ao negócio de **Aurora Consultoria**."
+    dica: str
+    empresa_nome: str
+    oportunidade_id: int
+    oportunidade_titulo: str
+    oportunidade_empresa_nome: str
+    abrir_href: str  # abre o registro (contato de oportunidade: abre a oportunidade)
+    oportunidade_href: str

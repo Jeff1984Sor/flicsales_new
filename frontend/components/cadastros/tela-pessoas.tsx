@@ -79,7 +79,6 @@ export function TelaPessoas({ embutida, idInicial = null }: { embutida?: boolean
           "—"
         ),
     },
-    { id: "resp", titulo: "Responsável", celula: (p) => p.responsavel_nome ?? "—" },
   ];
 
   return (
@@ -112,7 +111,6 @@ export function TelaPessoas({ embutida, idInicial = null }: { embutida?: boolean
             { titulo: "Telefone / WhatsApp", valor: (p) => p.telefone },
             { titulo: "E-mails adicionais", valor: (p) => (p.emails ?? []).filter((e) => !e.principal).map((e) => e.email).join("; ") },
             { titulo: "Telefones adicionais", valor: (p) => (p.telefones ?? []).filter((t) => !t.principal).map((t) => t.numero).join("; ") },
-            { titulo: "Responsável", valor: (p) => p.responsavel_nome },
             { titulo: "Canal preferido", valor: (p) => (p.canal_preferido ? ROTULO_CANAL[p.canal_preferido] : "") },
             { titulo: "Base legal", valor: (p) => (p.base_legal ? (ROTULO_BASE_LEGAL[p.base_legal] ?? p.base_legal) : "") },
             {

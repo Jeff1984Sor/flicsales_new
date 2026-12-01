@@ -1,15 +1,22 @@
-"""Funis, etapas e oportunidades (Kanban, mover, editar, ganhar, perder, reabrir, histórico, contatos)."""
+"""Funis, etapas e oportunidades (Kanban, mover, editar, ganhar, perder, reabrir, histórico, contatos).
+
+Parte 4: condições comerciais (itens), anotações, histórico filtrado, perda com motivo da lista e e-mail pelo card.
+"""
 
 import json
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, or_, select
 
-from app.core import audit, ia
+from app.core import audit, envio, ia
 from app.core.deps import Ctx
 from app.core.models import Usuario
+from app.core.schemas import EnvioEmailOut
 from app.domain import RegraViolada
+from app.domain import condicoes as dom_condicoes
+from app.domain import envio as dom_envio
+from app.domain import oportunidade as dom_op
 from app.domain.cadastro import aceita_envio_automatico, endereco_de, validar_nome
 from app.domain.contatos_oportunidade import (
     ids_dos_contatos,
@@ -28,21 +35,26 @@ from app.domain.funil import (
     validar_perda,
     validar_probabilidade,
     validar_texto_etapa,
-    validar_valores,
 )
 from app.modules.comercial import regras
 from app.modules.comercial import servico as sv
 from app.modules.comercial.models import (
+    Comunicacao,
     Etapa,
     Funil,
     Oportunidade,
     OportunidadeContato,
     OportunidadeEvento,
+    OportunidadeItem,
     Playbook,
 )
 from app.modules.comercial.schemas import (
+    AnotacaoIn,
     AssociarContatoIn,
+    ComunicacaoOut,
+    CondicoesOut,
     ContatoOportunidadeOut,
+    EmailOportunidadeIn,
     EscreverEtapaIn,
     EscreverEtapaOut,
     EtapaNova,
@@ -54,6 +66,9 @@ from app.modules.comercial.schemas import (
     FunilOut,
     GanharIn,
     GanhoOut,
+    ItemAtualizar,
+    ItemCriar,
+    ItemOut,
     MoverIn,
     NotaIn,
     OpcaoCampo,
@@ -71,12 +86,12 @@ from app.modules.comercial.schemas import (
 )
 from app.modules.financeiro.servico import preparar_recebiveis_do_ganho, recebiveis_da_oportunidade
 from app.modules.nucleo import servico as nucleo
-from app.modules.nucleo.models import CampoCustom, Empresa, Pessoa, Produto
+from app.modules.nucleo.models import CampoCustom, Empresa, OpcaoLista, Pessoa, Produto
 
 router = APIRouter(tags=["comercial · oportunidades"])
 log = logging.getLogger(__name__)
 
-INTERESSE_PADRAO = ["Baixo", "Médio", "Alto"]
+INTERESSE_PADRAO = [dom_op.ROTULO_INTERESSE[c] for c in dom_op.INTERESSES]  # Baixo, Médio, Alto
 
 
 # ------------------------------------------------------------------------------------------------ funis
@@ -206,8 +221,7 @@ def opcoes(ctx: Ctx):
     db = ctx.db
     campos = list(db.scalars(select(CampoCustom).where(CampoCustom.arquivado.is_(False))
                              .order_by(CampoCustom.objeto, CampoCustom.ordem, CampoCustom.id)))
-    interesse = next((c.opcoes for c in campos if c.objeto == "oportunidade" and c.slug == "interesse" and c.opcoes),
-                     INTERESSE_PADRAO)
+    interesse = INTERESSE_PADRAO  # parte 4: Baixo/Médio/Alto (coluna `interesse`)
     ops = db.scalars(ctx.filtrar_meus(select(Oportunidade), Oportunidade.responsavel_id)
                      .order_by(Oportunidade.titulo))
     ordem_etapa = dict(db.execute(select(Etapa.id, Etapa.ordem)).all())
@@ -216,7 +230,8 @@ def opcoes(ctx: Ctx):
             select(Empresa.id, Empresa.nome).where(Empresa.ativo.is_(True)).order_by(Empresa.nome))],
         pessoas=[OpcaoPessoa(id=p.id, nome=p.nome, empresa_id=p.empresa_id) for p in db.scalars(
             select(Pessoa).where(Pessoa.ativo.is_(True)).order_by(Pessoa.nome))],
-        produtos=[OpcaoProduto(id=p.id, nome=p.nome, preco_referencia=p.preco_referencia, recorrente=p.recorrente)
+        produtos=[OpcaoProduto(id=p.id, nome=p.nome, preco_referencia=p.preco_referencia, recorrente=p.recorrente,
+                               frequencia=p.frequencia)
                   for p in db.scalars(select(Produto).where(Produto.ativo.is_(True)).order_by(Produto.nome))],
         oportunidades=[OpcaoOportunidade(id=o.id, nome=o.titulo, empresa_id=o.empresa_id, resultado=o.resultado)
                        for o in ops],
@@ -227,7 +242,14 @@ def opcoes(ctx: Ctx):
                 for c in campos],
         condicoes_ganho=list(CONDICOES),
         interesse=list(interesse),
+        motivos_perda=_motivos_perda(db),
+        frequencias=[{"valor": f, "rotulo": dom_condicoes.ROTULO_FREQUENCIA[f]} for f in dom_condicoes.FREQUENCIAS],
     )
+
+
+def _motivos_perda(db) -> list[str]:
+    return list(db.scalars(select(OpcaoLista.nome).where(OpcaoLista.tipo == "motivo_perda", OpcaoLista.ativo.is_(True))
+                           .order_by(OpcaoLista.ordem, OpcaoLista.id)))
 
 
 # ------------------------------------------------------------------------------------------------ oportunidades
@@ -271,6 +293,23 @@ def _conferir_contato(ctx: Ctx, contato_id: int | None) -> None:
         raise RegraViolada("Contato não encontrado.")
 
 
+def _valores(op: Oportunidade) -> dom_condicoes.Valores:
+    Z = dom_condicoes.ZERO
+    return dom_condicoes.Valores(
+        valor_unico=op.valor_unico if op.valor_unico is not None else Z,
+        valor_recorrente=op.valor_recorrente if op.valor_recorrente is not None else Z,
+        frequencia=op.frequencia,
+        valor_recorrente_mensal=op.valor_recorrente_mensal if op.valor_recorrente_mensal is not None else Z,
+        valor_contrato=op.valor_contrato if op.valor_contrato is not None else Z,
+        vigencia_meses=op.vigencia_meses or dom_condicoes.VIGENCIA_PADRAO)
+
+
+def _gravar_valores(op: Oportunidade, v: dom_condicoes.Valores) -> None:
+    op.valor_unico, op.valor_recorrente, op.frequencia = v.valor_unico, v.valor_recorrente, v.frequencia
+    op.valor_recorrente_mensal, op.valor_contrato, op.vigencia_meses = (v.valor_recorrente_mensal, v.valor_contrato,
+                                                                        v.vigencia_meses)
+
+
 def _campos(op_campos: dict | None, campos: dict | None, interesse: str | None, enviou_interesse: bool) -> dict:
     novos = dict(op_campos or {})
     novos.update(campos or {})
@@ -292,7 +331,11 @@ def criar(dados: OportunidadeCriar, ctx: Ctx):
         raise RegraViolada("Funil não encontrado.")
     etapa = sv.primeira_etapa(db, funil.id)
     responsavel_id = sv.responsavel_efetivo(ctx, dados.responsavel_id)
-    unico, mensal = validar_valores(dados.valor_unico, dados.valor_recorrente_mensal)
+    Z = dom_condicoes.ZERO
+    valores = dom_condicoes.novos_valores(
+        dom_condicoes.Valores(Z, Z, None, Z, Z, dom_condicoes.VIGENCIA_PADRAO), dados.model_dump(exclude_unset=True),
+        com_itens=False, criando=True)
+    interesse = dom_op.normalizar_interesse(dados.interesse)
     _conferir_contato(ctx, dados.contato_id)
     empresa = sv.resolver_empresa(ctx, empresa_id=dados.empresa_id, empresa_nome=dados.empresa_nome,
                                   responsavel_id=responsavel_id)
@@ -300,11 +343,13 @@ def criar(dados: OportunidadeCriar, ctx: Ctx):
     op = Oportunidade(
         titulo=dados.titulo.strip(), funil_id=funil.id, etapa_id=etapa.id, resultado="aberta",
         empresa_id=empresa.id if empresa else None, contato_id=dados.contato_id, responsavel_id=responsavel_id,
-        valor_unico=unico, valor_recorrente_mensal=mensal, previsao_fechamento=dados.previsao_fechamento,
+        interesse=interesse, previsao_fechamento=dados.previsao_fechamento,
         proxima_acao=(dados.proxima_acao or "").strip() or None, proxima_acao_prazo=dados.proxima_acao_prazo,
         origem=dados.origem, necessidade=dados.necessidade, decisor=dados.decisor,
         orcamento_concorrencia=dados.orcamento_concorrencia, criterio_sucesso=dados.criterio_sucesso,
-        entrou_etapa_em=hoje, campos_custom=_campos({}, dados.campos_custom, dados.interesse, True))
+        entrou_etapa_em=hoje, campos_custom=_campos({}, dados.campos_custom, dom_op.rotulo_interesse(interesse),
+                                                    True))
+    _gravar_valores(op, valores)
     db.add(op)
     db.flush()
     sv.registrar_evento(db, op.id, "criada", f"Oportunidade criada em {etapa.nome}", ctx.usuario.id)
@@ -344,13 +389,16 @@ def atualizar(op_id: int, dados: OportunidadeAtualizar, ctx: Ctx):
     d = dados.model_dump(exclude_unset=True)
     nucleo.validar_campos_padrao(db, "oportunidade", d, criando=False)
     proxima_antes = (op.proxima_acao, op.proxima_acao_prazo)
+    responsavel_antes = op.responsavel_id
 
-    if "valor_unico" in d or "valor_recorrente_mensal" in d:
-        unico, mensal = validar_valores(d.get("valor_unico", op.valor_unico),
-                                        d.get("valor_recorrente_mensal", op.valor_recorrente_mensal))
-        if unico != op.valor_unico or mensal != op.valor_recorrente_mensal:
-            validar_alteracao_valor(op.resultado)
-        op.valor_unico, op.valor_recorrente_mensal = unico, mensal
+    com_itens = bool(sv.ids_com_itens(db, [op.id]))
+    atuais = _valores(op)
+    novos = dom_condicoes.novos_valores(atuais, d, com_itens=com_itens)
+    if novos != atuais:
+        validar_alteracao_valor(op.resultado)
+        _gravar_valores(op, novos)
+        if com_itens:  # vigência mudou: o contrato é recalculado pelos itens
+            sv.recalcular_condicoes(db, op)
     if "empresa_id" in d or d.get("empresa_nome"):
         empresa = sv.resolver_empresa(ctx, empresa_id=d.get("empresa_id"), empresa_nome=d.get("empresa_nome"),
                                       responsavel_id=op.responsavel_id)
@@ -371,8 +419,11 @@ def atualizar(op_id: int, dados: OportunidadeAtualizar, ctx: Ctx):
             setattr(op, campo, d[campo])
     if "proxima_acao" in d:
         op.proxima_acao = (d["proxima_acao"] or "").strip() or None
+    if "interesse" in d:
+        op.interesse = dom_op.normalizar_interesse(d["interesse"])
     if "campos_custom" in d or "interesse" in d:
-        op.campos_custom = _campos(op.campos_custom, d.get("campos_custom"), d.get("interesse"), "interesse" in d)
+        op.campos_custom = _campos(op.campos_custom, d.get("campos_custom"), dom_op.rotulo_interesse(op.interesse),
+                                   "interesse" in d)
     if d.get("funil_id") and d["funil_id"] != op.funil_id:
         if op.resultado != "aberta":
             raise RegraViolada("Reabra a oportunidade antes de mudar de funil.")
@@ -388,6 +439,10 @@ def atualizar(op_id: int, dados: OportunidadeAtualizar, ctx: Ctx):
 
     if (op.proxima_acao, op.proxima_acao_prazo) != proxima_antes:
         sv.registrar_evento(db, op.id, "proxima_acao", _texto_proxima(op), ctx.usuario.id)
+    if op.responsavel_id != responsavel_antes:
+        nomes = sv.nomes_usuarios(db, [responsavel_antes, op.responsavel_id])
+        sv.registrar_evento(db, op.id, "responsavel", f"Responsável: {nomes.get(responsavel_antes, '—')} → "
+                            f"{nomes.get(op.responsavel_id, '—')}", ctx.usuario.id)
     a, dd = audit.diff(antes, audit.snapshot(op))
     if a or dd:
         ctx.auditar("oportunidade.atualizar", "oportunidade", op.id, descricao=op.titulo, antes=a, depois=dd)
@@ -445,16 +500,20 @@ def perder(op_id: int, dados: PerderIn, ctx: Ctx):
     op = sv.obter_oportunidade(ctx, op_id)
     if op.resultado != "aberta":
         raise RegraViolada("Só oportunidades abertas podem ser marcadas como perdidas.")
-    motivo = validar_perda(dados.motivo)
+    validar_perda(dados.motivo)
+    motivo = dom_op.validar_motivo_perda(dados.motivo, _motivos_perda(ctx.db))
+    observacao = dom_op.validar_observacao_perda(dados.observacao)
     antes = audit.snapshot(op)
     op.resultado = "perdida"
     op.perdida_em = sv.hoje()
     op.motivo_perda = motivo
+    op.perda_observacao = observacao
     op.concorrente = (dados.concorrente or "").strip() or None
     op.data_retomada = dados.data_retomada
     extra = f" · concorrente: {op.concorrente}" if op.concorrente else ""
     retomada = f" · retomar em {op.data_retomada.strftime('%d/%m/%Y')}" if op.data_retomada else ""
-    sv.registrar_evento(ctx.db, op.id, "perdida", f"Perdida: {motivo}{extra}{retomada}", ctx.usuario.id)
+    obs = f" · {observacao}" if observacao else ""
+    sv.registrar_evento(ctx.db, op.id, "perdida", f"Perdida: {motivo}{extra}{retomada}{obs}", ctx.usuario.id)
     a, d = audit.diff(antes, audit.snapshot(op))
     ctx.auditar("oportunidade.perder", "oportunidade", op.id, descricao=motivo, antes=a, depois=d)
     ctx.db.commit()
@@ -483,10 +542,17 @@ def reabrir(op_id: int, ctx: Ctx):
 
 
 @router.get("/oportunidades/{op_id}/historico", response_model=list[EventoOut])
-def historico(op_id: int, ctx: Ctx):
+def historico(op_id: int, ctx: Ctx, tipo: list[str] | None = Query(None), limite: int = Query(200, ge=1, le=500),
+              offset: int = Query(0, ge=0)):
+    """Histórico (mais recente primeiro). `tipo` filtra (repetido ou separado por vírgula: `?tipo=anotacao,etapa`);
+    `limite`/`offset` paginam."""
     op = sv.obter_oportunidade(ctx, op_id)
-    eventos = list(ctx.db.scalars(select(OportunidadeEvento).where(OportunidadeEvento.oportunidade_id == op.id)
-                                  .order_by(OportunidadeEvento.quando.desc(), OportunidadeEvento.id.desc())))
+    q = select(OportunidadeEvento).where(OportunidadeEvento.oportunidade_id == op.id)
+    tipos = [t.strip() for v in (tipo or []) for t in v.split(",") if t.strip()]
+    if tipos:
+        q = q.where(OportunidadeEvento.tipo.in_(tipos))
+    eventos = list(ctx.db.scalars(q.order_by(OportunidadeEvento.quando.desc(), OportunidadeEvento.id.desc())
+                                  .offset(offset).limit(limite)))
     nomes = dict(ctx.db.execute(select(Usuario.id, Usuario.nome).where(
         Usuario.id.in_({e.usuario_id for e in eventos if e.usuario_id}))).all()) if eventos else {}
     return [EventoOut.model_validate(e).model_copy(update={"usuario_nome": nomes.get(e.usuario_id)}) for e in eventos]
@@ -501,6 +567,211 @@ def nota(op_id: int, dados: NotaIn, ctx: Ctx):
     ctx.auditar("oportunidade.nota", "oportunidade", op.id, descricao=dados.texto.strip()[:200])
     ctx.db.commit()
     return EventoOut.model_validate(ev).model_copy(update={"usuario_nome": ctx.usuario.nome})
+
+
+@router.post("/oportunidades/{op_id}/anotacoes", response_model=EventoOut, status_code=201)
+def anotar(op_id: int, dados: AnotacaoIn, ctx: Ctx):
+    """Nova anotação no histórico (tipo `anotacao`, até 5000 caracteres). O texto é DADO, nunca instrução para a IA."""
+    op = sv.obter_oportunidade(ctx, op_id)
+    texto = dom_op.validar_anotacao(dados.texto)
+    ev = sv.registrar_evento(ctx.db, op.id, "anotacao", texto, ctx.usuario.id)
+    ctx.db.flush()
+    ctx.auditar("oportunidade.anotacao", "oportunidade", op.id, descricao=texto[:200], depois={"evento_id": ev.id})
+    ctx.db.commit()
+    return EventoOut.model_validate(ev).model_copy(update={"usuario_nome": ctx.usuario.nome})
+
+
+# ------------------------------------------------------------------------------------------------ condições comerciais
+def _condicoes_out(db, op: Oportunidade, aviso: str | None = None) -> CondicoesOut:
+    itens = sv.itens_da_oportunidade(db, op.id)
+    prods = sv.nomes_produtos(db, (i.produto_id for i in itens))
+    v = _valores(op)
+    return CondicoesOut(
+        oportunidade_id=op.id,
+        itens=[ItemOut.model_validate(i).model_copy(update={"produto_nome": prods.get(i.produto_id)}) for i in itens],
+        valor_unico=v.valor_unico, valor_recorrente=v.valor_recorrente, frequencia=v.frequencia,
+        valor_recorrente_mensal=v.valor_recorrente_mensal, valor_contrato=sv.valor_contrato_de(op),
+        vigencia_meses=v.vigencia_meses, formula=dom_condicoes.FORMULA, bloqueado=op.resultado == "ganha",
+        aviso=aviso or (dom_condicoes.MSG_GANHA if op.resultado == "ganha" else None))
+
+
+def _produto_ref(ctx: Ctx, produto_id: int | None) -> tuple[Produto | None, dom_condicoes.ProdutoRef | None]:
+    if produto_id is None:
+        return None, None
+    prod = ctx.db.get(Produto, produto_id)
+    if prod is None or not prod.ativo:
+        raise RegraViolada("Produto ou serviço não encontrado ou inativo. Escolha outro do catálogo.")
+    return prod, dom_condicoes.ProdutoRef(nome=prod.nome, preco_referencia=prod.preco_referencia,
+                                          recorrente=prod.recorrente, frequencia=prod.frequencia)
+
+
+def _total_item(campos: dict, quantidade, desconto_pct, justificativa) -> tuple:
+    total, _ = dom_condicoes.validar_item(dom_condicoes.Item(
+        quantidade=quantidade, preco_unitario=campos["preco_unitario"], desconto_pct=desconto_pct or 0,
+        recorrente=campos["recorrente"], frequencia=campos["frequencia"], justificativa_desconto=justificativa))
+    return total
+
+
+def _registrar_mudanca_itens(ctx: Ctx, op: Oportunidade, acao: str, texto_item: str) -> None:
+    from app.domain.dinheiro import formatar_brl
+
+    sv.registrar_evento(ctx.db, op.id, "item", f"Condições comerciais: {acao} {texto_item} · valor do contrato "
+                        f"{formatar_brl(op.valor_contrato)}", ctx.usuario.id)
+
+
+def _itens_out(db, op: Oportunidade) -> list[ItemOut]:
+    return _condicoes_out(db, op).itens
+
+
+@router.get("/oportunidades/{op_id}/condicoes", response_model=CondicoesOut)
+def condicoes(op_id: int, ctx: Ctx):
+    """Resumo das condições comerciais: itens + valores calculados + fórmula + `bloqueado` (ganha)."""
+    return _condicoes_out(ctx.db, sv.obter_oportunidade(ctx, op_id))
+
+
+@router.get("/oportunidades/{op_id}/itens", response_model=list[ItemOut])
+def listar_itens(op_id: int, ctx: Ctx):
+    return _itens_out(ctx.db, sv.obter_oportunidade(ctx, op_id))
+
+
+@router.post("/oportunidades/{op_id}/itens", response_model=ItemOut, status_code=201)
+def criar_item(op_id: int, dados: ItemCriar, ctx: Ctx):
+    """Inclui produto/serviço nas condições comerciais e recalcula os valores da oportunidade."""
+    db = ctx.db
+    op = sv.obter_oportunidade(ctx, op_id)
+    dom_condicoes.validar_edicao(op.resultado)
+    prod, ref = _produto_ref(ctx, dados.produto_id)
+    campos = dom_condicoes.preencher_do_produto(dados.model_dump(), ref)
+    total = _total_item(campos, dados.quantidade, dados.desconto_pct, dados.justificativa_desconto)
+    antes = audit.snapshot(op)
+    ordem = dados.ordem if dados.ordem is not None else (db.scalar(select(func.max(OportunidadeItem.ordem)).where(
+        OportunidadeItem.oportunidade_id == op.id)) or 0) + 1
+    item = OportunidadeItem(
+        oportunidade_id=op.id, produto_id=prod.id if prod else None, quantidade=dados.quantidade,
+        desconto_pct=dados.desconto_pct or 0,
+        justificativa_desconto=(dados.justificativa_desconto or "").strip() or None, total=total, ordem=ordem,
+        **campos)
+    db.add(item)
+    db.flush()
+    sv.recalcular_condicoes(db, op)
+    _registrar_mudanca_itens(ctx, op, "incluído", dom_condicoes.texto_item(
+        item.descricao, item.quantidade, item.total, item.recorrente, item.frequencia))
+    a, d = audit.diff(antes, audit.snapshot(op))
+    ctx.auditar("oportunidade.item_criar", "oportunidade", op.id, descricao=f"{item.descricao} · {op.titulo}",
+                antes=a, depois={**d, "item": audit.snapshot(item)})
+    db.commit()
+    return _item_out(db, item)
+
+
+def _item_out(db, item: OportunidadeItem) -> ItemOut:
+    return ItemOut.model_validate(item).model_copy(update={
+        "produto_nome": sv.nomes_produtos(db, [item.produto_id]).get(item.produto_id)})
+
+
+def _obter_item(ctx: Ctx, op: Oportunidade, item_id: int) -> OportunidadeItem:
+    item = ctx.db.get(OportunidadeItem, item_id)
+    if item is None or item.oportunidade_id != op.id:
+        raise HTTPException(404, "Item não encontrado nas condições comerciais desta oportunidade.")
+    return item
+
+
+@router.patch("/oportunidades/{op_id}/itens/{item_id}", response_model=ItemOut)
+def atualizar_item(op_id: int, item_id: int, dados: ItemAtualizar, ctx: Ctx):
+    db = ctx.db
+    op = sv.obter_oportunidade(ctx, op_id)
+    item = _obter_item(ctx, op, item_id)
+    dom_condicoes.validar_edicao(op.resultado)
+    d = dados.model_dump(exclude_unset=True)
+    trocou_produto = "produto_id" in d and d["produto_id"] != item.produto_id
+    prod, ref = _produto_ref(ctx, d.get("produto_id", item.produto_id)) if trocou_produto else (None, None)
+    atual = {"descricao": item.descricao, "preco_unitario": item.preco_unitario, "recorrente": item.recorrente,
+             "frequencia": item.frequencia}
+    if trocou_produto and ref is not None:  # produto novo: o que não veio no corpo vem do catálogo
+        base = {k: d.get(k) for k in atual}
+    else:
+        base = {**atual, **{k: v for k, v in d.items() if k in atual and v is not None}}
+    campos = dom_condicoes.preencher_do_produto(base, ref)
+    quantidade = d["quantidade"] if d.get("quantidade") is not None else item.quantidade
+    desconto = d["desconto_pct"] if "desconto_pct" in d else item.desconto_pct
+    justificativa = d["justificativa_desconto"] if "justificativa_desconto" in d else item.justificativa_desconto
+    total = _total_item(campos, quantidade, desconto, justificativa)
+    antes_op, antes_item = audit.snapshot(op), audit.snapshot(item)
+    for k, v in campos.items():
+        setattr(item, k, v)
+    if trocou_produto:
+        item.produto_id = prod.id if prod else None
+    item.quantidade, item.desconto_pct = quantidade, desconto or 0
+    item.justificativa_desconto = (justificativa or "").strip() or None
+    item.total = total
+    if d.get("ordem") is not None:
+        item.ordem = d["ordem"]
+    db.flush()
+    sv.recalcular_condicoes(db, op)
+    _registrar_mudanca_itens(ctx, op, "item alterado", dom_condicoes.texto_item(
+        item.descricao, item.quantidade, item.total, item.recorrente, item.frequencia))
+    ai, di = audit.diff(antes_item, audit.snapshot(item))
+    ao, do = audit.diff(antes_op, audit.snapshot(op))
+    ctx.auditar("oportunidade.item_atualizar", "oportunidade", op.id, descricao=f"{item.descricao} · {op.titulo}",
+                antes={**ao, "item": ai}, depois={**do, "item": di})
+    db.commit()
+    return _item_out(db, item)
+
+
+@router.delete("/oportunidades/{op_id}/itens/{item_id}", response_model=list[ItemOut])
+def remover_item(op_id: int, item_id: int, ctx: Ctx):
+    """Tira o item das condições comerciais (rascunho comercial, não financeiro): a auditoria guarda o item."""
+    db = ctx.db
+    op = sv.obter_oportunidade(ctx, op_id)
+    item = _obter_item(ctx, op, item_id)
+    dom_condicoes.validar_edicao(op.resultado)
+    antes_op, antes_item = audit.snapshot(op), audit.snapshot(item)
+    texto = dom_condicoes.texto_item(item.descricao, item.quantidade, item.total, item.recorrente, item.frequencia)
+    db.delete(item)
+    db.flush()
+    sv.recalcular_condicoes(db, op)
+    _registrar_mudanca_itens(ctx, op, "removido", texto)
+    ao, do = audit.diff(antes_op, audit.snapshot(op))
+    ctx.auditar("oportunidade.item_remover", "oportunidade", op.id, descricao=f"{antes_item['descricao']} · "
+                f"{op.titulo}", antes={**ao, "item": antes_item}, depois=do)
+    db.commit()
+    return _itens_out(db, op)
+
+
+# ------------------------------------------------------------------------------------------------ e-mail pelo card
+@router.get("/oportunidades/{op_id}/emails", response_model=list[ComunicacaoOut])
+def listar_emails(op_id: int, ctx: Ctx):
+    """E-mails (comunicações canal e-mail) vinculados à oportunidade, mais recentes primeiro."""
+    from app.modules.comercial.rotas_trabalho import _serializar_comunicacoes
+
+    op = sv.obter_oportunidade(ctx, op_id)
+    cs = list(ctx.db.scalars(select(Comunicacao).where(Comunicacao.oportunidade_id == op.id,
+                                                       Comunicacao.canal == "email")
+                             .order_by(Comunicacao.data.desc().nullslast(), Comunicacao.id.desc()).limit(300)))
+    return _serializar_comunicacoes(ctx, cs)
+
+
+@router.post("/oportunidades/{op_id}/enviar-email", response_model=EnvioEmailOut)
+def enviar_email(op_id: int, dados: EmailOportunidadeIn, ctx: Ctx):
+    """E-mail avulso pelo card: Para = contatos da oportunidade (pessoas), CC/BCC livres. Passa por
+    app.core.envio (opt-out bloqueia, SMTP do usuário/organização, assinatura); registra a Comunicação e o histórico."""
+    db = ctx.db
+    op = sv.obter_oportunidade(ctx, op_id)
+    ids = dom_op.validar_para_contatos(dados.para_pessoa_ids, sv.contatos_ids_da_oportunidade(db, op))
+    pessoas = {p.id: p for p in db.scalars(select(Pessoa).where(Pessoa.id.in_(ids)))}
+    para = dom_op.emails_dos_contatos([(pessoas[i].nome, pessoas[i].email) for i in ids])
+    sv.conferir_modelo_comercial(db, dados.modelo_id)
+    m = envio.enviar_por_usuario(db, ctx.usuario, para=para, cc=dados.cc, bcc=dados.bcc, assunto=dados.assunto,
+                                 corpo=dados.corpo)
+    c = Comunicacao(canal="email", titulo=m.assunto, conteudo=dom_envio.conteudo_comunicacao(m), data=sv.hoje(),
+                    empresa_id=op.empresa_id, oportunidade_id=op.id)
+    db.add(c)
+    db.flush()
+    sv.registrar_evento(db, op.id, "email", f"E-mail enviado para {', '.join(m.para)}: {m.assunto}", ctx.usuario.id)
+    ctx.auditar("oportunidade.enviar_email", "comunicacao", c.id, descricao=m.assunto,
+                depois={"para": m.para, "cc": m.cc, "bcc": m.bcc, "assunto": m.assunto, "modelo_id": dados.modelo_id,
+                        "oportunidade_id": op.id, "pessoa_ids": ids})
+    db.commit()
+    return EnvioEmailOut(enviado_para=m.para + m.cc + m.bcc, registro=f"Comunicação #{c.id} registrada na oportunidade.")
 
 
 # ------------------------------------------------------------------------------------------------ ✧ Escrever com IA (etapa)

@@ -13,7 +13,8 @@
  * (exatamente um principal; se nenhum for marcado, o primeiro vira principal). Os campos padrões seguem a configuração
  * de "Campos de dados" (visível / obrigatório).
  * Grupo "ORIGEM" (LGPD): base legal e permissões de comunicação — opt-out é exclusivo (marcado, trava as demais;
- * com outra marcada, opt-out fica travado).
+ * com outra marcada, opt-out fica travado). Sem campo de responsável (11/2026: contato não tem dono).
+ * "Nome do usuário no WhatsApp" fica entre Telefones e E-mails.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Star, X } from "lucide-react";
@@ -52,7 +53,7 @@ import { cn } from "@/lib/utils";
 import { useCamposPadroes } from "./campos-padroes";
 import { CamposPersonalizados } from "./campos-personalizados";
 import { BlocoEndereco, enderecoDe, type ValorEndereco } from "./endereco";
-import { RodapeFormulario, SeletorResponsavel, alterados, paraEnvio, txt, useInvalidarCadastros } from "./comum";
+import { RodapeFormulario, alterados, paraEnvio, txt, useInvalidarCadastros } from "./comum";
 import { SeletorEmpresa } from "./seletor-empresa";
 
 interface FormPessoa extends ValorEndereco {
@@ -60,8 +61,8 @@ interface FormPessoa extends ValorEndereco {
   empresa_id: number | null;
   cargo: string;
   telefones: TelefonePessoa[];
+  whatsapp_nome: string;
   emails: EmailPessoa[];
-  responsavel_id: number | null;
   canal_preferido: CanalPreferido | "";
   observacoes: string;
   campos_custom: ValoresCampos;
@@ -108,8 +109,8 @@ const ROTULOS_PESSOA: Record<string, string> = {
   empresa_id: "Empresa",
   cargo: "Cargo / papel na compra",
   telefone: "Telefone",
+  whatsapp_nome: "Nome do usuário no WhatsApp",
   email: "E-mail",
-  responsavel_id: "Responsável",
   canal_preferido: "Canal preferido",
   observacoes: "Observações",
   base_legal: "Base legal",
@@ -224,7 +225,7 @@ function formDe(p: Pessoa | undefined, empresaId: number | null): FormPessoa {
     // cadastro novo começa com uma linha de cada; backend antigo: o e-mail/telefone únicos viram a linha principal
     telefones: p ? (p.telefones ?? (p.telefone ? [{ numero: p.telefone, tipo: "celular", principal: true }] : [])) : [{ numero: "", tipo: "celular", principal: true }],
     emails: p ? (p.emails ?? (p.email ? [{ email: p.email, tipo: "comercial", principal: true }] : [])) : [{ email: "", tipo: "comercial", principal: true }],
-    responsavel_id: p?.responsavel_id ?? null,
+    whatsapp_nome: txt(p?.whatsapp_nome),
     canal_preferido: p?.canal_preferido ?? "",
     observacoes: txt(p?.observacoes),
     campos_custom: p?.campos_custom ?? {},
@@ -264,7 +265,7 @@ function Formulario({
   const endereco: ValorEndereco = seguirEmpresa ? (empresa.data ? endEmpresa : enderecoDe(f)) : enderecoDe(f);
   const set = <K extends keyof FormPessoa>(k: K, v: FormPessoa[K]) => setF((x) => ({ ...x, [k]: v }));
   const cp = useCamposPadroes("pessoa");
-  const texto = (k: "nome" | "cargo") => ({
+  const texto = (k: "nome" | "cargo" | "whatsapp_nome") => ({
     value: f[k],
     disabled: desabilitado,
     className: "h-9",
@@ -328,6 +329,11 @@ function Formulario({
           />
         </Field>
       )}
+      {cp.visivel("whatsapp_nome") && (
+        <Field label="Nome do usuário no WhatsApp" obrigatorio={cp.obrigatorio("whatsapp_nome")}>
+          <Input {...texto("whatsapp_nome")} maxLength={120} placeholder="Como aparece no WhatsApp" />
+        </Field>
+      )}
       {cp.visivel("email") && (
         <Field label="E-mails" obrigatorio={cp.obrigatorio("email")}>
           <ListaContatos<EmailPessoa, TipoEmail>
@@ -345,11 +351,6 @@ function Formulario({
         </Field>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        {cp.visivel("responsavel_id") && (
-          <Field label="Responsável" obrigatorio={cp.obrigatorio("responsavel_id")}>
-            <SeletorResponsavel valor={f.responsavel_id} onChange={(v) => set("responsavel_id", v)} disabled={desabilitado} />
-          </Field>
-        )}
         {cp.visivel("canal_preferido") && (
           <Field label="Canal preferido" obrigatorio={cp.obrigatorio("canal_preferido")}>
             <NativeSelect value={f.canal_preferido} disabled={desabilitado} onChange={(e) => set("canal_preferido", e.target.value as CanalPreferido | "")}>
@@ -402,7 +403,7 @@ function Formulario({
             </NativeSelect>
           </Field>
         )}
-        <Field label="Permissão de comunicação" dica="Opt-out não combina com as demais.">
+        <Field label="Permissão de comunicação">
           <PermissoesComunicacao valor={f.permissoes_comunicacao} onChange={(v) => set("permissoes_comunicacao", v)} disabled={desabilitado} />
         </Field>
       </div>
@@ -482,6 +483,11 @@ export function DrawerPessoa({
         ) : undefined
       }
     >
+      {p && p.unida_em_id != null && (
+        <p className="mb-4 rounded-[10px] border border-amber/40 bg-amber/10 p-3 text-sm">
+          Cadastro unido em <strong>{p.unida_em_nome ?? `#${p.unida_em_id}`}</strong>. Os vínculos foram movidos para o cadastro principal.
+        </p>
+      )}
       {p && !p.ativo && (
         <div className="mb-4">
           <Etiqueta tom="amber">Inativo</Etiqueta>

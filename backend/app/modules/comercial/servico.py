@@ -16,11 +16,14 @@ from app.core.db import hoje as hoje_de_negocio
 from app.core.deps import Contexto
 from app.core.models import Usuario
 from app.domain import RegraViolada
+from app.domain import condicoes as dom_condicoes
+from app.domain import variaveis_modelo as dom_variaveis
 from app.domain.atividade import atrasada
 from app.domain.cadastro import chave_de_nome, validar_nome
 from app.domain.dinheiro import ZERO
 from app.domain.funil import alem_do_limite, dias_na_etapa
 from app.domain.modelos_comunicacao import CONTEXTOS
+from app.domain.oportunidade import interesse_de, rotulo_interesse
 from app.modules.comercial import regras
 from app.modules.comercial.models import (
     Atividade,
@@ -32,6 +35,7 @@ from app.modules.comercial.models import (
     Oportunidade,
     OportunidadeContato,
     OportunidadeEvento,
+    OportunidadeItem,
     Proposta,
 )
 from app.modules.comercial.schemas import AtividadeOut, OportunidadeOut, ParticipanteOut
@@ -45,12 +49,14 @@ def hoje() -> date:
 
 
 # ------------------------------------------------------------------------------------------------ carregar com escopo
-def obter(ctx: Contexto, modelo, id_: int, mensagem: str, *, responsavel: str | None = "responsavel_id"):
-    """Carrega ou 404. Com escopo "só meus registros", registro de outro responsável também é 404 (não revela)."""
+def obter(ctx: Contexto, modelo, id_: int, mensagem: str, *, responsavel: str | None = "responsavel_id",
+          visao: str = "registros"):
+    """Carrega ou 404. Com escopo restrito (`visao`: registros|atividades), registro de outro responsável também é 404
+    (não revela)."""
     obj = ctx.db.get(modelo, id_)
     if obj is None:
         raise HTTPException(404, mensagem)
-    if responsavel and not ctx.pode_acessar(getattr(obj, responsavel)):
+    if responsavel and not ctx.pode_acessar(getattr(obj, responsavel), visao):
         raise HTTPException(404, mensagem)
     return obj
 
@@ -132,10 +138,13 @@ def resolver_empresa(ctx: Contexto, *, empresa_id: int | None, empresa_nome: str
     return e
 
 
-def registrar_evento(db: Session, oportunidade_id: int, tipo: str, texto: str, usuario_id: int | None) -> None:
+def registrar_evento(db: Session, oportunidade_id: int, tipo: str, texto: str,
+                     usuario_id: int | None) -> OportunidadeEvento:
     """Histórico compartilhado (o motor de automações lê esta tabela). `tipo` ∈ regras.TIPOS_EVENTO."""
-    db.add(OportunidadeEvento(oportunidade_id=oportunidade_id, tipo=regras.validar_tipo_evento(tipo),
-                              texto=texto[:4000], usuario_id=usuario_id))
+    ev = OportunidadeEvento(oportunidade_id=oportunidade_id, tipo=regras.validar_tipo_evento(tipo),
+                            texto=texto[:5000], usuario_id=usuario_id)
+    db.add(ev)
+    return ev
 
 
 def etapas_do_funil(db: Session, funil_id: int) -> list[Etapa]:
@@ -176,10 +185,12 @@ def serializar_oportunidades(db: Session, ops: list[Oportunidade], ref: date | N
     funis = _nomes(db, Funil, (o.funil_id for o in ops))
     etapa_ids = {o.etapa_id for o in ops if o.etapa_id}
     etapas = {e.id: e for e in db.scalars(select(Etapa).where(Etapa.id.in_(etapa_ids)))} if etapa_ids else {}
+    qtd_itens = itens_por_oportunidade(db, [o.id for o in ops])
     out = []
     for o in ops:
         e = etapas.get(o.etapa_id)
         aberta = o.resultado == "aberta"
+        legado = (o.campos_custom or {}).get("interesse")
         out.append(OportunidadeOut.model_validate(o).model_copy(update={
             "funil_nome": funis.get(o.funil_id),
             "etapa_nome": e.nome if e else None,
@@ -191,10 +202,63 @@ def serializar_oportunidades(db: Session, ops: list[Oportunidade], ref: date | N
             "responsavel_nome": usuarios.get(o.responsavel_id),
             "dias_na_etapa": dias_na_etapa(o.entrou_etapa_em, ref) if aberta else 0,
             "alem_do_limite": aberta and e is not None and alem_do_limite(o.entrou_etapa_em, e.limite_dias, ref),
-            "interesse": (o.campos_custom or {}).get("interesse"),
+            "interesse": o.interesse or interesse_de(legado),
+            "interesse_rotulo": rotulo_interesse(o.interesse or interesse_de(legado),
+                                                 None if legado is None else str(legado)),
+            "valor_contrato": valor_contrato_de(o),
+            "valor_recorrente": o.valor_recorrente if o.valor_recorrente is not None else ZERO,
+            "vigencia_meses": o.vigencia_meses or dom_condicoes.VIGENCIA_PADRAO,
+            "tem_itens": qtd_itens.get(o.id, 0) > 0,
+            "itens_qtd": qtd_itens.get(o.id, 0),
             "campos_custom": o.campos_custom or {},
         }))
     return out
+
+
+def valor_contrato_de(o: Oportunidade) -> Decimal:
+    """Valor do contrato efetivo (o gravado; zerado nas antigas = valor único + mensal × vigência)."""
+    return dom_condicoes.contrato_efetivo(valor_contrato=o.valor_contrato, valor_unico=o.valor_unico,
+                                          valor_recorrente_mensal=o.valor_recorrente_mensal,
+                                          vigencia_meses=o.vigencia_meses)
+
+
+def itens_por_oportunidade(db: Session, op_ids: list[int]) -> dict[int, int]:
+    if not op_ids:
+        return {}
+    return dict(db.execute(select(OportunidadeItem.oportunidade_id, func.count()).where(
+        OportunidadeItem.oportunidade_id.in_(op_ids)).group_by(OportunidadeItem.oportunidade_id)).all())
+
+
+def ids_com_itens(db: Session, op_ids: list[int]) -> set[int]:
+    return set(itens_por_oportunidade(db, op_ids))
+
+
+def itens_da_oportunidade(db: Session, op_id: int) -> list[OportunidadeItem]:
+    return list(db.scalars(select(OportunidadeItem).where(OportunidadeItem.oportunidade_id == op_id)
+                           .order_by(OportunidadeItem.ordem, OportunidadeItem.id)))
+
+
+def recalcular_condicoes(db: Session, op: Oportunidade) -> dom_condicoes.Resumo:
+    """Recalcula (app.domain.condicoes) e grava os valores da oportunidade a partir dos itens. Só `flush` implícito:
+    quem chama faz o commit. Sem itens, zera os valores calculados."""
+    itens = itens_da_oportunidade(db, op.id)
+    r = dom_condicoes.calcular([dom_condicoes.Item(
+        quantidade=i.quantidade, preco_unitario=i.preco_unitario, desconto_pct=i.desconto_pct,
+        recorrente=i.recorrente, frequencia=i.frequencia, justificativa_desconto=i.justificativa_desconto)
+        for i in itens], op.vigencia_meses or dom_condicoes.VIGENCIA_PADRAO)
+    op.valor_unico, op.valor_recorrente, op.frequencia = r.valor_unico, r.valor_recorrente, r.frequencia
+    op.valor_recorrente_mensal, op.valor_contrato = r.valor_recorrente_mensal, r.valor_contrato
+    op.vigencia_meses = r.vigencia_meses
+    return r
+
+
+def atividades_pendentes_por_oportunidade(db: Session, op_ids: list[int]) -> dict[int, int]:
+    """{oportunidade_id: quantidade de atividades PENDENTES vinculadas} (parte 4: "próxima ação" = atividade)."""
+    if not op_ids:
+        return {}
+    return dict(db.execute(select(Atividade.oportunidade_id, func.count()).where(
+        Atividade.oportunidade_id.in_(op_ids), Atividade.status == "pendente")
+        .group_by(Atividade.oportunidade_id)).all())
 
 
 def serializar_atividades(db: Session, ats: list[Atividade], ref: date | None = None) -> list[AtividadeOut]:
@@ -252,11 +316,14 @@ def contexto_negociacao(db: Session, op: Oportunidade) -> dict[str, Any]:
     """Contexto determinístico para o drawer: última comunicação vinculada (análise, se houver) + próxima ação.
     Sem probabilidade preditiva."""
     limite = "Leitura dos registros vinculados; hipótese de fechamento, sem probabilidade preditiva."
+    proxima = db.scalar(select(Atividade).where(Atividade.oportunidade_id == op.id, Atividade.status == "pendente")
+                        .order_by(Atividade.prazo, Atividade.hora_inicio, Atividade.id).limit(1))
+    proxima_txt = f"{proxima.assunto} ({proxima.prazo.strftime('%d/%m/%Y')})" if proxima else None
     c = db.scalar(select(Comunicacao).where(Comunicacao.oportunidade_id == op.id)
                   .order_by(Comunicacao.data.desc().nullslast(), Comunicacao.id.desc()).limit(1))
     if c is None:
-        texto = (f"Próxima ação registrada: {op.proxima_acao}." if op.proxima_acao
-                 else "Sem comunicações vinculadas e sem próxima ação registrada.")
+        texto = (f"Próxima atividade: {proxima_txt}." if proxima_txt
+                 else "Sem comunicações vinculadas e sem atividade pendente vinculada.")
         return {"texto": texto, "fonte": None, "limite": limite + " Importe notas ou mensagens para enriquecer."}
     a = c.analise or {}
     partes = []
@@ -267,8 +334,8 @@ def contexto_negociacao(db: Session, op: Oportunidade) -> dict[str, Any]:
     if not partes:
         trecho = c.conteudo.strip().replace("\n", " ")
         partes.append(trecho[:280] + ("…" if len(trecho) > 280 else ""))
-    if op.proxima_acao:
-        partes.append(f"Próxima ação: {op.proxima_acao}")
+    if proxima_txt:
+        partes.append(f"Próxima atividade: {proxima_txt}")
     canal = {"reuniao": "reunião", "email": "e-mail", "whatsapp": "WhatsApp", "notas": "notas"}.get(c.canal, c.canal)
     data_txt = c.data.strftime("%d/%m/%Y") if c.data else "sem data"
     return {"texto": " · ".join(partes), "fonte": f"{canal} · {c.titulo or 'Comunicação'} · {data_txt}",
@@ -375,6 +442,11 @@ def gerar_pdf_proposta(db: Session, proposta: Proposta) -> bytes:
     produto = db.get(Produto, proposta.produto_id) if proposta.produto_id else None
     item = linha_item(quantidade=proposta.quantidade, preco_unitario=proposta.preco_unitario,
                       desconto_pct=proposta.desconto_pct)
+    itens = [{"descricao": str(i.get("descricao") or "-"), "quantidade": Decimal(str(i.get("quantidade") or 0)),
+              "preco_unitario": Decimal(str(i.get("preco_unitario") or 0)),
+              "desconto_pct": Decimal(str(i.get("desconto_pct") or 0)), "total": Decimal(str(i.get("total") or 0)),
+              "recorrente": bool(i.get("recorrente")), "frequencia": i.get("frequencia")}
+             for i in (proposta.itens or []) if isinstance(i, dict)]
     doc = DocumentoProposta(
         organizacao=(ident.nome_exibicao if ident else None) or "FlicSales OS",
         cor=ident.cor_destaque if ident else None, logo=logo,
@@ -391,5 +463,75 @@ def gerar_pdf_proposta(db: Session, proposta: Proposta) -> bytes:
         condicao=proposta.condicao, termos=regras.renderizar_modelo(modelo.termos, valores)[0],
         responsavel_nome=resp.nome if resp else None, responsavel_email=resp.email if resp else None,
         rodape=regras.renderizar_modelo(modelo.rodape, valores)[0],
+        itens=itens,
     )
     return desenhar(doc)
+
+
+# ------------------------------------------------------------------------------------------------ variáveis de modelo
+def _campos_do_catalogo(objeto: str, obj: Any, extras: dict[str, Any] | None = None) -> dict[str, Any]:
+    from app.domain.campos_padrao import CATALOGO
+
+    out = {c.campo: getattr(obj, c.campo, None) for c in CATALOGO[objeto]}
+    out.update(extras or {})
+    return out
+
+
+def variaveis_modelo(db: Session, *, usuario: Usuario | None, op: Oportunidade | None,
+                     incluir_titulos: bool = False) -> dict[str, str | None]:
+    """Valores de TODAS as variáveis de modelo de e-mail (app.domain.variaveis_modelo) para uma oportunidade.
+    Assinatura estável: a automação (Orquestração) pode chamar com `usuario=None` (sem usuário/assinatura do usuário).
+    `incluir_titulos`: {{titulo.valor}}/{{titulo.vencimento}} do primeiro recebível (só quem vê o Financeiro)."""
+    from app.core.models import Identidade
+    from app.domain.dinheiro import formatar_brl
+
+    ident = db.get(Identidade, 1) or db.scalar(select(Identidade).order_by(Identidade.id).limit(1))
+    v: dict[str, str | None] = {}
+    v["usuario.nome"] = usuario.nome if usuario else None
+    v["usuario.assinatura"] = (usuario.assinatura_email or None) if usuario else None
+    v["assinatura.padrao"] = dom_variaveis.assinatura_padrao(ident.assinatura_email if ident else None,
+                                                             usuario.assinatura_email if usuario else None)
+    if op is None:
+        return v
+    resp = db.get(Usuario, op.responsavel_id) if op.responsavel_id else None
+    v["responsavel.nome"] = resp.nome if resp else None
+    v["responsavel.assinatura"] = (resp.assinatura_email or None) if resp else None
+    emp = db.get(Empresa, op.empresa_id) if op.empresa_id else None
+    contato = db.get(Pessoa, op.contato_id) if op.contato_id else None
+    funil = db.get(Funil, op.funil_id) if op.funil_id else None
+    etapa = db.get(Etapa, op.etapa_id) if op.etapa_id else None
+    legado = (op.campos_custom or {}).get("interesse")
+    v.update(dom_variaveis.valores_objeto("oportunidade", _campos_do_catalogo("oportunidade", op, {
+        "empresa_id": emp.nome if emp else None, "contato_id": contato.nome if contato else None,
+        "funil_id": funil.nome if funil else None, "etapa": etapa.nome if etapa else None,
+        "responsavel": resp.nome if resp else None,
+        "interesse": rotulo_interesse(op.interesse, None if legado is None else str(legado)),
+        "valor_unico": op.valor_unico, "valor_recorrente": op.valor_recorrente,
+        "frequencia": dom_condicoes.ROTULO_FREQUENCIA.get(op.frequencia or "") or None,
+        "valor_contrato": valor_contrato_de(op), "vigencia_meses": op.vigencia_meses}),
+        op.campos_custom, legado_custom=True))
+    if emp is not None:
+        v.update(dom_variaveis.valores_objeto("empresa", _campos_do_catalogo("empresa", emp), emp.campos_custom))
+    if contato is not None:
+        empresa_contato = db.get(Empresa, contato.empresa_id) if contato.empresa_id else None
+        v.update(dom_variaveis.valores_objeto("contato", _campos_do_catalogo("pessoa", contato, {
+            "empresa_id": empresa_contato.nome if empresa_contato else None}), contato.campos_custom))
+    itens = itens_da_oportunidade(db, op.id)
+    if itens:
+        item = itens[0]
+        prod = db.get(Produto, item.produto_id) if item.produto_id else None
+        campos = _campos_do_catalogo("produto", prod) if prod is not None else {"nome": item.descricao}
+        if prod is not None:
+            campos["tipo"] = {"servico": "Serviço", "produto": "Produto"}.get(prod.tipo, prod.tipo)
+        campos.update({"quantidade": item.quantidade, "preco_unitario": item.preco_unitario,
+                       "desconto": f"{Decimal(item.desconto_pct).normalize():f}".replace(".", ",") + "%",
+                       "total": item.total})
+        v.update(dom_variaveis.valores_objeto("produto", campos, prod.campos_custom if prod else None))
+    if incluir_titulos:
+        from app.modules.financeiro.servico import recebiveis_da_oportunidade
+
+        titulos = recebiveis_da_oportunidade(db, op.id)
+        if titulos:
+            v["titulo.valor"] = formatar_brl(titulos[0].valor_original or ZERO)
+            v["titulo.vencimento"] = titulos[0].vencimento.strftime("%d/%m/%Y")
+    return v

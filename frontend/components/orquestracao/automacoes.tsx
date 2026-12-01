@@ -4,9 +4,11 @@
  * Núcleo › Automações (protótipo `automation` 2ª versão, `autoEditor`, `testAutomation`, `toggleAutomation`).
  * Área Comercial/Financeiro ("Motor compartilhado · configurações independentes"), abas Modelos / Minhas automações /
  * Histórico, editor no drawer, Testar (prévia sem executar) e Ativar/Pausar (envio exige canal conectado).
+ * A ação "Enviar e-mail" escolhe um modelo de e-mail (Comercial › Modelos de e-mail); o conteúdo vem do modelo.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, History, Workflow } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -26,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dataHora } from "@/lib/format";
+import type { ModeloComunicacao } from "@/lib/tipos-comercial";
 import type {
   AreaAutomacao,
   Automacao,
@@ -116,6 +119,7 @@ function deAutomacao(a: Automacao): AutomacaoIn {
     destinatario: a.destinatario,
     conteudo: a.conteudo,
     revisar_condicoes: a.revisar_condicoes,
+    modelo_id: a.modelo_id ?? null,
   };
 }
 
@@ -407,11 +411,23 @@ function EditorAutomacao({
     meta: { silencioso: true },
   });
   const set = <K extends keyof AutomacaoIn>(k: K, v: AutomacaoIn[K]) => setF((x) => ({ ...x, [k]: v }));
+  const ehEmail = f.acao === "enviar_email";
+  // modelos de e-mail: do catálogo quando vier; senão, da lista de modelos (canal e-mail)
+  const modelosLista = useQuery({
+    queryKey: ["comercial", "modelos", "automacoes", "email"],
+    queryFn: () => api.get<ModeloComunicacao[]>("/comercial/modelos", { canal: "email", contexto: "automacoes" }),
+    enabled: ehEmail && !catalogo.modelos_email,
+    retry: false,
+    meta: { silencioso: true },
+  });
+  const modelosEmail = catalogo.modelos_email ?? (modelosLista.data ?? []).map((m) => ({ id: m.id, nome: m.nome, assunto: m.assunto, conteudo: m.conteudo }));
 
   const salvar = useMutation({
     mutationFn: () => {
-      if (id === null) return api.post<Automacao>("/orquestracao/automacoes", f);
-      const { area: _area, ...resto } = f;
+      // modelo só vale para "enviar e-mail"
+      const corpo: AutomacaoIn = { ...f, modelo_id: ehEmail ? (f.modelo_id ?? null) : null };
+      if (id === null) return api.post<Automacao>("/orquestracao/automacoes", corpo);
+      const { area: _area, ...resto } = corpo;
       void _area;
       return api.patch<Automacao>(`/orquestracao/automacoes/${id}`, resto);
     },
@@ -607,8 +623,48 @@ function EditorAutomacao({
             ))}
           </NativeSelect>
         </CampoDrawer>
+        {ehEmail && (
+          <CampoDrawer
+            rotulo="Modelo de e-mail"
+            obrigatorio
+            htmlFor="au-modelo"
+            dica={
+              modelosLista.isError ? (
+                "Não foi possível carregar os modelos de e-mail com o seu perfil."
+              ) : (
+                <>
+                  O assunto e o texto vêm do modelo; as variáveis são preenchidas no envio.{" "}
+                  <Link href="/comercial/modelos" className="font-medium text-primary hover:underline">
+                    Configurar modelos
+                  </Link>
+                </>
+              )
+            }
+          >
+            <NativeSelect
+              id="au-modelo"
+              value={f.modelo_id ?? ""}
+              required
+              onChange={(e) => {
+                const m = modelosEmail.find((x) => x.id === Number(e.target.value));
+                setF((x) => ({
+                  ...x,
+                  modelo_id: m ? m.id : null,
+                  conteudo: m ? (m.assunto ? ["Assunto: " + m.assunto, "", m.conteudo].join("\n") : m.conteudo).slice(0, 4000) : x.conteudo,
+                }));
+              }}
+            >
+              <option value="">Selecionar</option>
+              {modelosEmail.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.nome}
+                </option>
+              ))}
+            </NativeSelect>
+          </CampoDrawer>
+        )}
         <CampoDrawer
-          rotulo="Modelo / instrução"
+          rotulo={ehEmail ? "Texto do e-mail (do modelo)" : "Modelo / instrução"}
           obrigatorio
           htmlFor="au-conteudo"
           dica={`Variáveis: ${catalogo.variaveis.join(", ")} e campos personalizados compatíveis com o objeto.`}

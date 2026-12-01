@@ -52,7 +52,7 @@ def test_lider_e_membros_precisam_estar_ativos(client, db, token_admin):
     rui.ativo = False
     db.commit()
     r = client.post(EQ, headers=h, json={"nome": "A", "lider_id": rui.id})
-    assert r.status_code == 400 and "líder precisa ser um usuário ativo" in r.json()["detail"]
+    assert r.status_code == 400 and "gestor da equipe precisa ser um usuário ativo" in r.json()["detail"]
     r = client.post(EQ, headers=h, json={"nome": "A", "membros_ids": [ana.id, rui.id]})
     assert r.status_code == 400 and "Só usuários ativos" in r.json()["detail"]
     r = client.post(EQ, headers=h, json={"nome": "A", "membros_ids": [999]})

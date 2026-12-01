@@ -5,7 +5,8 @@
  *
  *  - `useContatosOportunidade(id)`  GET /comercial/oportunidades/{id}/contatos (principal primeiro)
  *  - `useAssociarContato(id)`       POST …/{id}/contatos `{pessoa_id?, papel?, nova_pessoa?}` (devolve a lista nova)
- *  - `<ContatosOportunidade>`       lista + associar pessoa da empresa + "+ Novo contato" + desassociar
+ *  - `<ContatosOportunidade>`       lista + associar pessoa da empresa + "+ Contato" (cadastro completo de Pessoa do
+ *                                   Núcleo, já com a empresa; ao salvar, associa) + desassociar
  *  - `<NovoContatoForm>`            nome, e-mail, telefone, cargo, papel (cadastra a pessoa na empresa da oportunidade)
  *
  * O contato principal não sai sem trocar; sem principal, o primeiro associado vira o principal (regra do servidor).
@@ -18,6 +19,7 @@ import { CampoDrawer, LinhaCampos } from "@/components/flic/drawer";
 import { Etiqueta } from "@/components/flic/etiqueta";
 import { NativeSelect } from "@/components/flic/form";
 import { notificar } from "@/components/flic/toast";
+import { NovaPessoaDrawer } from "@/components/nucleo/nova-pessoa-drawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
@@ -84,7 +86,7 @@ export function ContatosOportunidade({ oportunidadeId, empresaId, editar }: { op
         <h3 className="text-sm font-bold">Contatos</h3>
         {editar && !novo && (
           <Button type="button" variant="outline" size="sm" onClick={() => setNovo(true)}>
-            <UserPlus /> Novo contato
+            <UserPlus /> Contato
           </Button>
         )}
       </div>
@@ -99,7 +101,6 @@ export function ContatosOportunidade({ oportunidadeId, empresaId, editar }: { op
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-1.5 font-medium">
                   {c.nome}
-                  {c.principal && <Etiqueta tom="azul">Principal</Etiqueta>}
                   {c.opt_out && <Etiqueta tom="amber">Não quer contato</Etiqueta>}
                 </p>
                 <p className="truncate text-xs text-muted">{[c.cargo, c.papel].filter(Boolean).join(" · ") || "Sem cargo ou papel"}</p>
@@ -145,9 +146,7 @@ export function ContatosOportunidade({ oportunidadeId, empresaId, editar }: { op
           </Button>
         </form>
       )}
-      {editar && novo && (
-        <NovoContatoForm className="mt-3" pendente={associar.isPending} onCancelar={() => setNovo(false)} onSalvar={(corpo) => associar.mutate(corpo)} />
-      )}
+      <NovaPessoaDrawer aberto={novo} onFechar={() => setNovo(false)} empresaId={empresaId} onCriada={(p) => associar.mutate({ pessoa_id: p.id })} />
     </section>
   );
 }

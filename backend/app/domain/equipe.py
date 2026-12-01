@@ -32,7 +32,7 @@ def montar_membros(*, membros_ids: list[int], lider_id: int | None, usuarios_ati
     """Membros sem repetição (ordem de chegada), com o líder incluído. Todos precisam ser usuários ativos
     (`usuarios_ativos` = ids de usuários ativos entre os enviados e o líder)."""
     if lider_id is not None and lider_id not in usuarios_ativos:
-        raise RegraViolada("O líder precisa ser um usuário ativo. Escolha outro líder.")
+        raise RegraViolada("O gestor da equipe precisa ser um usuário ativo. Escolha outro gestor.")
     vistos: list[int] = []
     for uid in [*membros_ids, *([lider_id] if lider_id is not None else [])]:
         if uid not in vistos:

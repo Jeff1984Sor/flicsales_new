@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from app.core import audit, envio, ia
 from app.core.db import agora
 from app.core.deps import Ctx
+from app.core.models import Usuario
 from app.core.schemas import EnvioEmailOut
 from app.domain import RegraViolada
 from app.domain import envio as dom_envio
@@ -21,6 +22,7 @@ from app.domain.atividade import (
     validar_participantes,
 )
 from app.domain.leitura import AtividadeResumo, OportunidadeResumo, TituloResumo, ler_momento
+from app.domain.painel_comercial import FORMULAS_HOJE, OportunidadeMes, forecast_mensal, nome_mes
 from app.domain.titulos import EM_ABERTO
 from app.modules.comercial import regras
 from app.modules.comercial import servico as sv
@@ -37,6 +39,8 @@ from app.modules.comercial.schemas import (
     FusoOut,
     HojeOut,
     RascunhoOut,
+    ResponsaveisAtividadesOut,
+    UsuarioOpcaoOut,
 )
 from app.modules.financeiro.models import Titulo
 from app.modules.nucleo.models import Empresa, Pessoa
@@ -52,7 +56,7 @@ def listar_atividades(ctx: Ctx, tipo: str | None = None, status: str | None = No
                       oportunidade_id: int | None = None, empresa_id: int | None = None,
                       responsavel_id: int | None = None, de: date | None = None, ate: date | None = None,
                       atrasadas: bool = False):
-    consulta = ctx.filtrar_meus(select(Atividade), Atividade.responsavel_id)
+    consulta = ctx.filtrar_meus(select(Atividade), Atividade.responsavel_id, visao="atividades")
     if tipo:
         consulta = consulta.where(Atividade.tipo == tipo)
     if status in ("pendente", "concluida"):
@@ -97,9 +101,21 @@ def fusos(ctx: Ctx):
     return [FusoOut(valor=v, rotulo=r) for v, r in FUSOS_BRASIL]
 
 
+@router.get("/atividades/responsaveis", response_model=ResponsaveisAtividadesOut)
+def responsaveis_atividades(ctx: Ctx):
+    """Opções do filtro Responsável: com `todos`, todos os usuários ativos ("Todos" no select); senão só os visíveis
+    (ele + membros das equipes que gere)."""
+    ids = ctx.usuarios_visiveis("atividades")
+    q = select(Usuario.id, Usuario.nome, Usuario.login).where(Usuario.ativo.is_(True))
+    if ids is not None:
+        q = q.where(Usuario.id.in_(ids))
+    return ResponsaveisAtividadesOut(todos=ids is None, usuarios=[
+        UsuarioOpcaoOut(id=i, nome=n, login=lg) for i, n, lg in ctx.db.execute(q.order_by(Usuario.nome))])
+
+
 @router.get("/atividades/{atividade_id}", response_model=AtividadeOut)
 def obter_atividade(atividade_id: int, ctx: Ctx):
-    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.")
+    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.", visao="atividades")
     return sv.serializar_atividades(ctx.db, [a])[0]
 
 
@@ -133,6 +149,9 @@ def criar_atividade(dados: AtividadeCriar, ctx: Ctx):
     ctx.db.flush()
     if op is not None and a.tipo == "reuniao":
         sv.registrar_evento(ctx.db, op.id, "reuniao", f"Reunião vinculada: {a.assunto} · {_quando(a)}", ctx.usuario.id)
+    elif op is not None:
+        sv.registrar_evento(ctx.db, op.id, "atividade", f"Atividade criada: {TIPO_ROTULO[a.tipo]} / {a.assunto} · "
+                            f"{_quando(a)}", ctx.usuario.id)
     ctx.auditar("atividade.criar", "atividade", a.id, descricao=f"{TIPO_ROTULO[a.tipo]} / {a.assunto}",
                 depois=audit.snapshot(a))
     ctx.db.commit()
@@ -141,7 +160,7 @@ def criar_atividade(dados: AtividadeCriar, ctx: Ctx):
 
 @router.patch("/atividades/{atividade_id}", response_model=AtividadeOut)
 def atualizar_atividade(atividade_id: int, dados: AtividadeAtualizar, ctx: Ctx):
-    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.")
+    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.", visao="atividades")
     antes = audit.snapshot(a)
     d = dados.model_dump(exclude_unset=True)
     tipo = d.get("tipo") or a.tipo
@@ -183,7 +202,7 @@ def atualizar_atividade(atividade_id: int, dados: AtividadeAtualizar, ctx: Ctx):
 
 @router.post("/atividades/{atividade_id}/concluir", response_model=AtividadeOut)
 def concluir_atividade(atividade_id: int, dados: ConcluirIn, ctx: Ctx):
-    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.")
+    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.", visao="atividades")
     antes = audit.snapshot(a)
     a.status = validar_conclusao(a.status)
     a.concluida_em = agora()
@@ -191,7 +210,7 @@ def concluir_atividade(atividade_id: int, dados: ConcluirIn, ctx: Ctx):
         a.resultado = dados.resultado.strip()
     if a.oportunidade_id:
         tipo, texto = (("reuniao", f"Reunião encerrada: {a.assunto}") if a.tipo == "reuniao"
-                       else ("nota", f"{TIPO_ROTULO[a.tipo]} concluída: {a.assunto}"))
+                       else ("atividade_concluida", f"{TIPO_ROTULO[a.tipo]} concluída: {a.assunto}"))
         if a.resultado:
             texto += f" · {a.resultado}"
         sv.registrar_evento(ctx.db, a.oportunidade_id, tipo, texto, ctx.usuario.id)
@@ -339,7 +358,7 @@ def hoje_comercial(ctx: Ctx, funil_id: int | None = None):
     nome_negociacao = etapas[ultima_por_funil[funil.id]].nome if funil and funil.id in ultima_por_funil else None
 
     pendentes = list(db.scalars(ctx.filtrar_meus(
-        select(Atividade).where(Atividade.status == "pendente"), Atividade.responsavel_id)
+        select(Atividade).where(Atividade.status == "pendente"), Atividade.responsavel_id, visao="atividades")
         .order_by(Atividade.prazo, Atividade.hora_inicio, Atividade.id)))
     do_dia = [a for a in pendentes if a.prazo <= ref]
     agenda = [a for a in pendentes if a.prazo == ref]
@@ -368,21 +387,39 @@ def hoje_comercial(ctx: Ctx, funil_id: int | None = None):
         titulos = [TituloResumo(id=t.id, empresa=nomes_t.get(t.empresa_id, "—"), descricao=t.descricao,
                                 direcao=t.direcao, status=t.status, vencimento=t.vencimento, saldo=t.saldo)
                    for t in vencidos]
+    # parte 4: "sem próxima ação" = sem atividade PENDENTE vinculada (de qualquer responsável)
+    com_pendente = sv.atividades_pendentes_por_oportunidade(db, [o.id for o in abertas])
     leitura = ler_momento(
         hoje=ref, titulos=titulos,
         oportunidades=[OportunidadeResumo(
             id=o.id, titulo=o.titulo, empresa=empresas.get(o.empresa_id),
             etapa=etapas[o.etapa_id].nome if o.etapa_id in etapas else None, valor=o.valor_unico,
             proxima_acao=o.proxima_acao, entrou_etapa_em=o.entrou_etapa_em,
-            limite_dias=etapas[o.etapa_id].limite_dias if o.etapa_id in etapas else None) for o in abertas],
+            limite_dias=etapas[o.etapa_id].limite_dias if o.etapa_id in etapas else None,
+            atividade_pendente=com_pendente.get(o.id, 0) > 0) for o in abertas],
         atividades=[AtividadeResumo(id=a.id, assunto=a.assunto, prazo=a.prazo, status=a.status,
                                     empresa=empresas.get(a.empresa_id)) for a in pendentes],
         ia_ligada=ia.ligada(db))
+
+    # Forecast por mês (mês atual + 3) e Próximas vendas: escopo de registros E de equipes (metas/forecast)
+    visiveis = ctx.usuarios_visiveis("equipes")
+    q_fc = ctx.filtrar_meus(select(Oportunidade).where(Oportunidade.resultado.in_(("aberta", "ganha"))),
+                            Oportunidade.responsavel_id)
+    if visiveis is not None:
+        q_fc = q_fc.where(Oportunidade.responsavel_id.in_(visiveis))
+    ops_fc = list(db.scalars(q_fc))
+    nomes_fc = sv.nomes_empresas(db, (o.empresa_id for o in ops_fc))
+    forecast = forecast_mensal(ref, [OportunidadeMes(
+        id=o.id, titulo=o.titulo, resultado=o.resultado, valor_contrato=sv.valor_contrato_de(o), ganha_em=o.ganha_em,
+        previsao_fechamento=o.previsao_fechamento, empresa=nomes_fc.get(o.empresa_id)) for o in ops_fc])
+    previstas_mes = [x for x in forecast[0]["oportunidades"] if x["situacao"] == "prevista"]
     return HojeOut(
         nome=ctx.usuario.nome, hoje=ref,
         pipeline_aberto=sv.soma(o.valor_unico for o in abertas), oportunidades_ativas=len(abertas),
         em_negociacao=sv.soma(o.valor_unico for o in negociacao), em_negociacao_qtd=len(negociacao),
-        em_negociacao_etapa=nome_negociacao, tarefas_do_dia=len(do_dia), recebiveis_vinculados=recebiveis,
+        em_negociacao_etapa=nome_negociacao, tarefas_do_dia=len(do_dia), atividades_pendentes=len(do_dia),
+        recebiveis_vinculados=recebiveis,
         atencao=sv.serializar_atividades(db, atencao, ref), agenda=sv.serializar_atividades(db, agenda, ref),
         agenda_conectada=False, saude_funil=saude, funil_nome=funil.nome if funil else None, leitura=leitura,
-        ia_ligada=ia.ligada(db))
+        ia_ligada=ia.ligada(db), proximas_vendas=forecast[0]["previsao"], proximas_vendas_qtd=len(previstas_mes),
+        proximas_vendas_mes=nome_mes(ref), forecast=forecast, formulas=dict(FORMULAS_HOJE))

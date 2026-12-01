@@ -8,15 +8,19 @@ from datetime import date
 from decimal import Decimal
 
 from app.domain import RegraViolada
+from app.domain.painel_comercial import validar_unidade_meta
 
 # Tipos do histórico compartilhado (`oportunidade_evento.tipo`). O motor de automações (Orquestração) lê esta tabela.
-TIPOS_EVENTO = ("criada", "etapa", "ganha", "perdida", "reaberta", "proxima_acao", "proposta", "reuniao", "nota")
+TIPOS_EVENTO = ("criada", "etapa", "ganha", "perdida", "reaberta", "proxima_acao", "proposta", "reuniao", "nota",
+                # parte 4: anotação do usuário, troca de responsável, atividade criada/concluída, condições comerciais
+                # (itens), e-mail enviado pelo card
+                "anotacao", "responsavel", "atividade", "atividade_concluida", "item", "email")
 
 CANAIS_COMUNICACAO = ("reuniao", "email", "whatsapp", "notas")
 CANAIS_MODELO = ("email", "whatsapp", "ligacao", "reuniao")
 FINALIDADES_MODELO = ("prospeccao", "follow_up", "proposta", "cobranca", "renovacao")
 STATUS_MODELO = ("rascunho", "revisado")
-INDICADORES_META = ("receita_unica_ganha", "mrr_novo", "vendas_ganhas", "atividades_concluidas")
+INDICADORES_META = ("receita_unica_ganha", "mrr_novo", "vendas_ganhas", "atividades_concluidas", "taxa_conversao")
 METRICAS_INDICADOR = ("soma_valor_unico", "quantidade")
 CONDICOES_PROPOSTA = ("À vista", "2 parcelas", "3 parcelas", "Recorrente mensal")
 
@@ -44,7 +48,7 @@ def validar_periodo(inicio: date | None, fim: date | None) -> None:
 
 def validar_meta(*, nome: str | None, responsavel_tipo: str, responsavel_id: int | None, equipe: str | None,
                  inicio: date | None, fim: date | None, indicador: str, alvo, equipe_id: int | None = None,
-                 equipe_legada: bool = False) -> None:
+                 equipe_legada: bool = False, unidade: str | None = None) -> None:
     """Meta de equipe usa uma equipe cadastrada (`equipe_id`); o texto `equipe` só vale para metas antigas
     (`equipe_legada=True`: a meta já existia com o texto e não trocou de equipe)."""
     if not (nome or "").strip():
@@ -60,9 +64,11 @@ def validar_meta(*, nome: str | None, responsavel_tipo: str, responsavel_id: int
         raise RegraViolada("Indicador de meta desconhecido.")
     if alvo is None or Decimal(str(alvo)) <= 0:
         raise RegraViolada("A meta numérica deve ser positiva.")
+    validar_unidade_meta(indicador, unidade, alvo)
 
 
-def validar_modelo(*, nome: str | None, canal: str, finalidade: str, conteudo: str | None, status: str) -> None:
+def validar_modelo(*, nome: str | None, canal: str, finalidade: str, conteudo: str | None,
+                   status: str | None = None) -> None:
     if not (nome or "").strip():
         raise RegraViolada("Informe o nome do modelo.")
     if canal not in CANAIS_MODELO:
@@ -71,7 +77,7 @@ def validar_modelo(*, nome: str | None, canal: str, finalidade: str, conteudo: s
         raise RegraViolada("Finalidade do modelo inválida.")
     if not (conteudo or "").strip():
         raise RegraViolada("Informe o conteúdo ou roteiro do modelo.")
-    if status not in STATUS_MODELO:
+    if status is not None and status not in STATUS_MODELO:
         raise RegraViolada("Status do modelo inválido.")
 
 

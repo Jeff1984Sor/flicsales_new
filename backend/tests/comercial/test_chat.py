@@ -312,22 +312,23 @@ def test_registro_sem_permissao_do_recurso(client, demo, marina):
     assert r.status_code == 400 and r.json()["detail"] == "Registro não encontrado."
 
 
-def test_perfil_sem_comunicacoes_recebe_403(client, demo, financeiro, marina):
+def test_chat_livre_para_qualquer_logado(client, demo, financeiro, marina):
+    """Parte 4 §1.7: o chat é módulo próprio — o Financeiro (sem comercial.comunicacoes) também conversa."""
     fin, mar = usuario(demo, "fin"), usuario(demo, "marina")
-    for metodo, url, corpo in [
-        ("get", f"{API}/conversas", None),
-        ("post", f"{API}/conversas", {"tipo": "direta", "usuario_id": mar.id}),
-        ("get", f"{API}/nao-lidas", None),
-        ("get", f"{API}/conversas/1/mensagens", None),
-        ("post", f"{API}/conversas/1/mensagens", {"texto": "oi"}),
-        ("post", f"{API}/conversas/1/lida", {"ate_id": 1}),
-        ("post", f"{API}/conversas/1/participantes", {"usuario_id": mar.id}),
-        ("post", f"{API}/conversas/1/sair", None),
-    ]:
-        kw = {"json": corpo} if corpo is not None else {}
-        r = getattr(client, metodo)(url, headers=financeiro, **kw)
-        assert r.status_code == 403, (metodo, url, r.text)
-    assert fin.id  # o usuário existe; o perfil é que não tem comercial.comunicacoes.ver
+    r = _direta(client, financeiro, mar.id)
+    assert r.status_code == 201, r.text
+    cid = r.json()["id"]
+    assert _enviar(client, financeiro, cid, "Bom dia, Marina").status_code == 201
+    assert client.get(f"{API}/nao-lidas", headers=marina).json() == {"total": 1}
+    assert [c["id"] for c in client.get(f"{API}/conversas", headers=financeiro).json()] == [cid]
+    # continua só nas conversas de que participa: conversa de outros → 404
+    outra = _direta(client, marina, usuario(demo, "lucas").id).json()["id"]
+    assert client.get(f"{API}/conversas/{outra}/mensagens", headers=financeiro).status_code == 404
+    assert fin.id
+
+
+def test_chat_exige_login(client, demo):
+    assert client.get(f"{API}/conversas").status_code == 401
 
 
 def test_somente_leitura_conversa(client, demo, leitura, marina):

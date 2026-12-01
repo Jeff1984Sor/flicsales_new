@@ -14,7 +14,7 @@ from app.core.db import agora, hoje
 from app.core.deps import Ctx
 from app.domain import RegraViolada
 from app.domain import automacao as dom
-from app.modules.comercial.models import Etapa, Funil
+from app.modules.comercial.models import Etapa, Funil, ModeloComunicacao
 from app.modules.nucleo.models import CampoCustom
 from app.modules.orquestracao import integracoes as integ
 from app.modules.orquestracao import motor
@@ -37,11 +37,23 @@ def _exigir_area(ctx, area: str) -> None:
     ctx.exigir(PERMISSAO_DA_AREA[area])
 
 
-def _out(a: Automacao) -> AutomacaoOut:
+def _out(a: Automacao, db=None) -> AutomacaoOut:
     o = AutomacaoOut.model_validate(a)
     o.gatilho_rotulo = dom.GATILHOS.get(a.area, {}).get(a.gatilho, a.gatilho)
     o.acao_rotulo = dom.ACOES.get(a.acao, a.acao)
+    if o.modelo_id is not None and db is not None:
+        m = db.get(ModeloComunicacao, o.modelo_id)
+        o.modelo_nome = m.nome if m else None
     return o
+
+
+def _modelos_email(ctx, area: str | None = None) -> list[dict[str, Any]]:
+    q = select(ModeloComunicacao).where(ModeloComunicacao.canal == "email", ModeloComunicacao.ativo.is_(True))
+    if area:
+        q = q.where(ModeloComunicacao.classificacao.in_((area, "geral")))
+    return [{"id": m.id, "nome": m.nome, "assunto": m.assunto, "conteudo": m.conteudo,
+             "classificacao": m.classificacao, "finalidade": m.finalidade}
+            for m in ctx.db.scalars(q.order_by(ModeloComunicacao.nome))]
 
 
 def _obter(ctx, automacao_id: int) -> Automacao:
@@ -56,7 +68,8 @@ def _config(a: Automacao) -> dom.Configuracao:
     return dom.Configuracao(area=a.area, nome=a.nome, gatilho=a.gatilho, acao=a.acao, conteudo=a.conteudo,
                             funil_id=a.funil_id, etapa_destino_id=a.etapa_destino_id, campo=a.campo, operador=a.operador,
                             valor_esperado=a.valor_esperado, prazo_dias=a.prazo_dias, tipo_atividade=a.tipo_atividade,
-                            responsavel_regra=a.responsavel_regra, destinatario=a.destinatario)
+                            responsavel_regra=a.responsavel_regra, destinatario=a.destinatario,
+                            modelo_id=a.modelo_id)
 
 
 def _validar_e_aplicar(ctx, a: Automacao, c: dom.Configuracao) -> None:
@@ -67,8 +80,11 @@ def _validar_e_aplicar(ctx, a: Automacao, c: dom.Configuracao) -> None:
         etapa = ctx.db.get(Etapa, c.etapa_destino_id)
         if etapa is None or (c.funil_id is not None and etapa.funil_id != c.funil_id):
             raise RegraViolada("Etapa de destino não pertence ao funil escolhido.")
+    if c.modelo_id is not None:  # parte 4: modelo de e-mail ativo do canal e-mail
+        m = ctx.db.get(ModeloComunicacao, c.modelo_id)
+        dom.validar_modelo_email(c.acao, m.canal if m else None, bool(m and m.ativo))
     for k in ("nome", "gatilho", "acao", "conteudo", "funil_id", "etapa_destino_id", "campo", "operador",
-              "valor_esperado", "prazo_dias", "tipo_atividade", "responsavel_regra", "destinatario"):
+              "valor_esperado", "prazo_dias", "tipo_atividade", "responsavel_regra", "destinatario", "modelo_id"):
         setattr(a, k, getattr(c, k))
 
 
@@ -97,6 +113,8 @@ def catalogo(ctx: Ctx) -> dict[str, Any]:
                           {"id": "responsavel_interno", "rotulo": "Responsável interno"}],
         "variaveis": dom.VARIAVEIS, "funis": funis, "campos": campos,
         "canais_conectados": sorted(integ.canais_conectados(ctx.db)),
+        # parte 4: modelos de e-mail para a ação "Enviar e-mail" (todas as classificações; ativos, canal e-mail)
+        "modelos_email": _modelos_email(ctx),
     }
 
 
@@ -114,6 +132,13 @@ def modelos(ctx: Ctx, area: str = Query("comercial", pattern="^(comercial|financ
             m["etapa_destino_id"] = ids[0] if len(ids) == 1 else None
         out.append(m)
     return out
+
+
+@router.get("/modelos-email")
+def modelos_email(ctx: Ctx, area: str | None = Query(None, pattern="^(comercial|financeiro)$")) -> list[dict[str, Any]]:
+    """Modelos de e-mail ativos para a ação "Enviar e-mail" (Comercial: comercial + geral; Financeiro: financeiro +
+    geral; sem área: todos). Cadastro em Comercial › Modelos de comunicação."""
+    return _modelos_email(ctx, area)
 
 
 # ------------------------------------------------------------------------------------------------ histórico e avisos
@@ -147,7 +172,8 @@ def avisos(ctx: Ctx):
 @router.get("", response_model=list[AutomacaoOut])
 def listar(ctx: Ctx, area: str = Query("comercial", pattern="^(comercial|financeiro)$")):
     _exigir_area(ctx, area)
-    return [_out(a) for a in ctx.db.scalars(select(Automacao).where(Automacao.area == area).order_by(Automacao.id))]
+    return [_out(a, ctx.db)
+            for a in ctx.db.scalars(select(Automacao).where(Automacao.area == area).order_by(Automacao.id))]
 
 
 @router.post("", response_model=AutomacaoOut, status_code=201)
@@ -161,12 +187,12 @@ def criar(dados: AutomacaoIn, ctx: Ctx):
     ctx.db.flush()
     ctx.auditar("automacao.criar", "automacao", a.id, descricao=f"{a.area} · {a.nome}", depois=audit.snapshot(a))
     ctx.db.commit()
-    return _out(a)
+    return _out(a, ctx.db)
 
 
 @router.get("/{automacao_id}", response_model=AutomacaoOut)
 def obter(automacao_id: int, ctx: Ctx):
-    return _out(_obter(ctx, automacao_id))
+    return _out(_obter(ctx, automacao_id), ctx.db)
 
 
 @router.patch("/{automacao_id}", response_model=AutomacaoOut)
@@ -187,7 +213,7 @@ def alterar(automacao_id: int, dados: AutomacaoPatch, ctx: Ctx):
     x, y = audit.diff(antes, audit.snapshot(a))
     ctx.auditar("automacao.alterar", "automacao", a.id, antes=x, depois=y)
     ctx.db.commit()
-    return _out(a)
+    return _out(a, ctx.db)
 
 
 @router.post("/{automacao_id}/testar", response_model=TesteOut)
@@ -209,7 +235,7 @@ def ativar(automacao_id: int, ctx: Ctx):
         a.estado, a.ativada_em = "ativa", agora()
         ctx.auditar("automacao.ativar", "automacao", a.id, antes={"estado": antes}, depois={"estado": "ativa"})
         ctx.db.commit()
-    return _out(a)
+    return _out(a, ctx.db)
 
 
 @router.post("/{automacao_id}/pausar", response_model=AutomacaoOut)
@@ -220,4 +246,4 @@ def pausar(automacao_id: int, ctx: Ctx):
         a.estado = "pausada"
         ctx.auditar("automacao.pausar", "automacao", a.id, antes={"estado": antes}, depois={"estado": "pausada"})
         ctx.db.commit()
-    return _out(a)
+    return _out(a, ctx.db)

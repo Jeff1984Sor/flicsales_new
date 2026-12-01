@@ -5,6 +5,7 @@
  * dia (autor + hora; as suas à direita), "Carregar anteriores" (paginação `antes_de`), caixa de texto
  * (Enter envia · Shift+Enter quebra linha) e "Vincular registro". Atualiza a cada 5 s com a aba visível e marca como
  * lida a última mensagem exibida.
+ * `compacto` (janela do messenger flutuante): sem botão de voltar, textos menores; `acoes` entra no fim do cabeçalho.
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Link2, Loader2, MessagesSquare, SendHorizontal, Users, X } from "lucide-react";
@@ -34,7 +35,19 @@ export function nomeConversa(c: ConversaChat) {
   return c.nome || c.participantes.map((p) => p.nome).join(", ") || "Conversa";
 }
 
-export function PainelConversa({ conversa, onVoltar, aoSair }: { conversa: ConversaChat; onVoltar: () => void; aoSair: () => void }) {
+export function PainelConversa({
+  conversa,
+  onVoltar,
+  aoSair,
+  compacto,
+  acoes,
+}: {
+  conversa: ConversaChat;
+  onVoltar: () => void;
+  aoSair: () => void;
+  compacto?: boolean;
+  acoes?: React.ReactNode;
+}) {
   const { usuario } = useAuth();
   const qc = useQueryClient();
   const { data: estado, isPending } = useMensagens(conversa.id);
@@ -108,28 +121,36 @@ export function PainelConversa({ conversa, onVoltar, aoSair }: { conversa: Conve
 
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label={`Conversa: ${nome}`}>
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <Button variant="ghost" size="icon" className="md:hidden" onClick={onVoltar} aria-label="Voltar às conversas">
-          <ArrowLeft />
-        </Button>
+      <header className={cn("flex items-center border-b border-line", compacto ? "gap-2 px-3 py-2" : "gap-3 px-4 py-3")}>
+        {!compacto && (
+          <Button variant="ghost" size="icon" className="md:hidden" onClick={onVoltar} aria-label="Voltar às conversas">
+            <ArrowLeft />
+          </Button>
+        )}
         {grupo ? (
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sidebar text-accent" aria-hidden>
             <Users className="size-4" />
           </span>
         ) : (
-          <UserAvatar nome={nome} className="size-9" />
+          <UserAvatar nome={nome} className={compacto ? "size-7" : "size-9"} />
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[15px] font-bold">{nome}</h2>
+          <h2 className={cn("truncate font-bold", compacto ? "text-sm" : "text-[15px]")}>{nome}</h2>
           <p className="truncate text-xs text-muted">
             {grupo ? `${conversa.participantes.length} participantes · ${conversa.participantes.map((p) => p.nome).join(", ")}` : "Conversa direta"}
           </p>
         </div>
-        {grupo && (
-          <Button variant="outline" size="sm" onClick={() => setVerParticipantes(true)}>
-            <Users /> Participantes
-          </Button>
-        )}
+        {grupo &&
+          (compacto ? (
+            <Button variant="ghost" size="icon-sm" onClick={() => setVerParticipantes(true)} aria-label="Participantes" title="Participantes">
+              <Users />
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => setVerParticipantes(true)}>
+              <Users /> Participantes
+            </Button>
+          ))}
+        {acoes}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3" aria-live="polite">
@@ -238,7 +259,7 @@ export function PainelConversa({ conversa, onVoltar, aoSair }: { conversa: Conve
           <button type="button" onClick={() => setVincular(true)} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
             <Link2 className="size-3.5" aria-hidden /> Vincular registro
           </button>
-          <span className="hidden sm:inline">Enter envia · Shift+Enter quebra linha</span>
+          {!compacto && <span className="hidden sm:inline">Enter envia · Shift+Enter quebra linha</span>}
           {texto.length > LIMITE_TEXTO - 400 && (
             <span className="ml-auto font-mono">
               {texto.length}/{LIMITE_TEXTO}

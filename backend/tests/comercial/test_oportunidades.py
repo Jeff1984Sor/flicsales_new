@@ -77,7 +77,7 @@ def test_kanban_por_funil(client, marina, demo):
     assert set(por_titulo) == {"Projeto de consultoria", "Expansão de operação", "Diagnóstico estratégico",
                                "Consultoria recorrente"}
     aurora = por_titulo["Projeto de consultoria"]
-    assert aurora["etapa_nome"] == "Negociação" and aurora["interesse"] == "Alto"
+    assert aurora["etapa_nome"] == "Negociação" and aurora["interesse"] == "alto" and aurora["interesse_rotulo"] == "Alto"
     assert aurora["empresa_nome"] == "Aurora Consultoria" and aurora["responsavel_nome"] == "Marina Costa"
     # Horizonte está há 9 dias em Discovery (limite 7)
     assert por_titulo["Diagnóstico estratégico"]["alem_do_limite"] is True
@@ -147,7 +147,7 @@ def test_editar_completo_e_proxima_acao(client, marina, demo):
         "proxima_acao": "Ligar para Diego", "proxima_acao_prazo": (hoje() + timedelta(days=1)).isoformat()})
     assert r.status_code == 200, r.text
     o = r.json()
-    assert o["valor_recorrente_mensal"] == "900.00" and o["interesse"] == "Alto" and o["decisor"] == "Diego"
+    assert o["valor_recorrente_mensal"] == "900.00" and o["interesse"] == "alto" and o["decisor"] == "Diego"
     tipos = [e["tipo"] for e in client.get(f"{API}/oportunidades/{op.id}/historico", headers=marina).json()]
     assert tipos[0] == "proxima_acao"
 

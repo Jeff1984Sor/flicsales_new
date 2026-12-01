@@ -32,6 +32,7 @@ import {
   Gauge,
   HandCoins,
   History,
+  Inbox,
   Kanban,
   Landmark,
   LayoutGrid,
@@ -88,6 +89,12 @@ export interface Modulo {
   grupos: NavGrupo[];
 }
 
+/** Chat interno: último item de TODOS os módulos (livre para quem está logado; rota própria `/chat`). */
+const CHAT_INTERNO: NavItem = { label: "Chat interno", href: "/chat", icone: MessagesSquare, selo: "chat" };
+
+/** Rotas que valem em qualquer módulo: a lateral continua no módulo em que o usuário estava. */
+export const ROTAS_SEM_MODULO = ["/chat"];
+
 export const MODULOS: Modulo[] = [
   // ------------------------------------------------------------------ COMERCIAL
   {
@@ -101,13 +108,12 @@ export const MODULOS: Modulo[] = [
           { label: "Hoje", href: "/comercial", icone: Sun, recurso: "comercial.oportunidades", exato: true },
           { label: "Oportunidades", href: "/comercial/oportunidades", icone: Kanban, recurso: "comercial.oportunidades" },
           { label: "Atividades", href: "/comercial/atividades", icone: CalendarCheck, recurso: "comercial.atividades" },
-          { label: "Chat interno", href: "/comercial/comunicacoes", icone: MessagesSquare, recurso: "comercial.comunicacoes", selo: "chat" },
+          { label: "Comunicações", href: "/comercial/comunicacoes", icone: Inbox, recurso: "comercial.comunicacoes" },
         ],
       },
       {
         titulo: "Gestão",
         itens: [
-          { label: "Propostas", href: "/comercial/propostas", icone: FileText, recurso: "comercial.propostas" },
           { label: "Metas e forecast", href: "/comercial/metas", icone: Target, recurso: "comercial.metas" },
           { label: "Desempenho", href: "/comercial/desempenho", icone: Gauge, recurso: "comercial.desempenho" },
           { label: "Dashboards", href: "/comercial/dashboards", icone: ChartColumn, recurso: "comercial.desempenho" },
@@ -119,8 +125,10 @@ export const MODULOS: Modulo[] = [
           { label: "Empresas e clientes", href: "/comercial/empresas", icone: Building2, recurso: "nucleo.cadastros" },
           { label: "Pessoas e contatos", href: "/comercial/pessoas", icone: Contact, recurso: "nucleo.cadastros" },
           { label: "Produtos e serviços", href: "/comercial/produtos", icone: Boxes, recurso: "nucleo.cadastros" },
+          { label: "Modelos de proposta", href: "/comercial/modelos-proposta", icone: FileText, recurso: "comercial.propostas" },
           { label: "Playbooks", href: "/comercial/playbooks", icone: BookOpenCheck, recurso: "comercial.recursos" },
           { label: "Modelos de e-mail", href: "/comercial/modelos", icone: Mail, recurso: "comercial.recursos" },
+          CHAT_INTERNO,
         ],
       },
     ],
@@ -160,6 +168,7 @@ export const MODULOS: Modulo[] = [
           { label: "Centros de custo", href: "/financeiro/centros-custo", icone: LayoutGrid, recurso: "financeiro.cadastros" },
           { label: "Contas financeiras", href: "/financeiro/contas", icone: Landmark, recurso: "financeiro.cadastros" },
           { label: "Gestão financeira", href: "/financeiro/gestao", icone: CircleDollarSign, recurso: "financeiro.cadastros" },
+          CHAT_INTERNO,
         ],
       },
     ],
@@ -179,6 +188,7 @@ export const MODULOS: Modulo[] = [
           { label: "Integrações", href: "/nucleo/integracoes", icone: Plug, recurso: "orquestracao.integracoes" },
           { label: "Administração", href: "/nucleo/administracao", icone: Settings2, recurso: "nucleo.administracao" },
           { label: "Auditoria", href: "/nucleo/historico", icone: History, recurso: "auditoria" },
+          CHAT_INTERNO,
         ],
       },
     ],
@@ -198,6 +208,7 @@ export const MODULOS: Modulo[] = [
         itens: [
           { label: "Configurações de IA", href: "/assistente/configuracoes", icone: Bot, recurso: "configuracoes" },
           { label: "Plano e consumo", href: "/assistente/consumo", icone: Gauge, recurso: "nucleo.administracao" },
+          CHAT_INTERNO,
         ],
       },
     ],
@@ -216,6 +227,7 @@ export const TELAS_EXTRAS: (NavItem & { modulo: ModuloId; grupo: string })[] = [
   // Identidade e Governança abrem pelos cards da Administração (fora das abas de Configurações)
   { label: "Identidade", href: "/configuracoes/identidade", icone: Palette, recurso: "configuracoes", modulo: "nucleo", grupo: "Administração" },
   { label: "Governança de ajustes", href: "/nucleo/governanca", icone: ListTree, recurso: "nucleo.administracao", modulo: "nucleo", grupo: "Administração" },
+  { label: "Qualidade de dados", href: "/nucleo/qualidade", icone: ShieldCheck, recurso: "nucleo.administracao", modulo: "nucleo", grupo: "Administração" },
   { label: "E-mail", href: "/configuracoes/email", icone: Mail, recurso: "configuracoes", modulo: "nucleo", grupo: "Configurações" },
   { label: "Configurações", href: "/configuracoes", icone: Settings2, recurso: "configuracoes", modulo: "nucleo", grupo: "Configurações", exato: true },
   { label: "Minha conta", href: "/minha-conta", icone: ListChecks, modulo: "nucleo", grupo: "Conta" },
@@ -225,8 +237,10 @@ export function moduloPorId(id: ModuloId): Modulo {
   return MODULOS.find((m) => m.id === id) ?? MODULOS[0];
 }
 
-/** Módulo dono de uma rota (Configurações e Minha conta ficam no Núcleo). */
-export function moduloDaRota(pathname: string): ModuloId {
+/** Módulo dono de uma rota (Configurações e Minha conta ficam no Núcleo). Rotas de qualquer módulo (`/chat`) ficam
+ * no `anterior` (o módulo em que o usuário estava). */
+export function moduloDaRota(pathname: string, anterior: ModuloId = "comercial"): ModuloId {
+  if (ROTAS_SEM_MODULO.some((r) => pathname === r || pathname.startsWith(`${r}/`))) return anterior;
   if (pathname === "/assistente" || pathname.startsWith("/assistente/")) return "assistente";
   if (pathname === "/financeiro" || pathname.startsWith("/financeiro/")) return "financeiro";
   if (/^\/(nucleo|configuracoes|minha-conta)(\/|$)/.test(pathname)) return "nucleo";
@@ -238,8 +252,8 @@ export function ativo(pathname: string, item: NavItem) {
   return item.exato ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-/** Item (do menu ou extra) que cobre o endereço — o mais específico. */
-export function itemDaRota(pathname: string): (NavItem & { modulo: ModuloId; grupo: string }) | undefined {
+/** Item (do menu ou extra) que cobre o endereço — o mais específico (no empate, o do módulo `preferir`). */
+export function itemDaRota(pathname: string, preferir?: ModuloId): (NavItem & { modulo: ModuloId; grupo: string }) | undefined {
   let melhor: (NavItem & { modulo: ModuloId; grupo: string }) | undefined;
   const candidatos = [
     ...MODULOS.flatMap((m) => m.grupos.flatMap((g) => g.itens.map((i) => ({ ...i, modulo: m.id, grupo: g.titulo })))),
@@ -248,7 +262,7 @@ export function itemDaRota(pathname: string): (NavItem & { modulo: ModuloId; gru
   for (const i of candidatos) {
     if (i.planejado) continue;
     const cobre = i.exato ? pathname === i.href : pathname === i.href || pathname.startsWith(`${i.href}/`);
-    if (cobre && (!melhor || i.href.length > melhor.href.length)) melhor = i;
+    if (cobre && (!melhor || i.href.length > melhor.href.length || (i.href.length === melhor.href.length && i.modulo === preferir && melhor.modulo !== preferir))) melhor = i;
   }
   return melhor;
 }

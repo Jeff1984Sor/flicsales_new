@@ -42,11 +42,15 @@ class Contexto:
     def somente_meus_registros(self) -> bool:
         return escopo.usuario_restrito(self.usuario)
 
-    def filtrar_meus(self, consulta, coluna_responsavel):
-        return escopo.filtrar_meus(self, consulta, coluna_responsavel)
+    def filtrar_meus(self, consulta, coluna_responsavel, visao: escopo.Visao = "registros"):
+        return escopo.filtrar_meus(self, consulta, coluna_responsavel, visao)
 
-    def pode_acessar(self, responsavel_id: int | None) -> bool:
-        return escopo.pode_acessar(self, responsavel_id)
+    def pode_acessar(self, responsavel_id: int | None, visao: escopo.Visao = "registros") -> bool:
+        return escopo.pode_acessar(self, responsavel_id, visao)
+
+    def usuarios_visiveis(self, visao: escopo.Visao = "registros") -> set[int] | None:
+        """None = vê todos; senão ele + membros das equipes que gere (0010)."""
+        return escopo.usuarios_visiveis(self, visao)
 
     def auditar(self, acao: str, entidade: str, entidade_id=None, descricao=None, antes=None, depois=None):
         """Grava na trilha (mesma transação: só vale com o commit da rota). Ex.:

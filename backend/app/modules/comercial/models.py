@@ -75,6 +75,13 @@ class Oportunidade(Base, Timestamped):
     responsavel_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
     valor_unico: Mapped[Decimal] = mapped_column(Dinheiro, default=Decimal("0.00"))
     valor_recorrente_mensal: Mapped[Decimal] = mapped_column(Dinheiro, default=Decimal("0.00"))
+    # 0010: as condições comerciais (oportunidade_item) preenchem valor_unico, valor_recorrente, frequencia,
+    # valor_contrato (e o equivalente mensal); sem itens, são digitados. valor_recorrente = por período da frequência.
+    valor_recorrente: Mapped[Decimal] = mapped_column(Dinheiro, default=Decimal("0.00"), server_default="0")
+    frequencia: Mapped[str | None] = mapped_column(String(10))  # diaria|semanal|mensal|semestral|anual (como produto)
+    vigencia_meses: Mapped[int] = mapped_column(Integer, default=12, server_default="12")
+    valor_contrato: Mapped[Decimal] = mapped_column(Dinheiro, default=Decimal("0.00"), server_default="0")
+    interesse: Mapped[str | None] = mapped_column(String(10))  # 0010: baixo | medio | alto
     previsao_fechamento: Mapped[date | None] = mapped_column(Date)
     proxima_acao: Mapped[str | None] = mapped_column(String(300))
     proxima_acao_prazo: Mapped[date | None] = mapped_column(Date)
@@ -84,12 +91,37 @@ class Oportunidade(Base, Timestamped):
     orcamento_concorrencia: Mapped[str | None] = mapped_column(Text)
     criterio_sucesso: Mapped[str | None] = mapped_column(Text)
     motivo_perda: Mapped[str | None] = mapped_column(Text)
+    perda_observacao: Mapped[str | None] = mapped_column(Text)  # 0010: anotação livre ao marcar como perdida
     concorrente: Mapped[str | None] = mapped_column(String(200))
     data_retomada: Mapped[date | None] = mapped_column(Date)
     ganha_em: Mapped[date | None] = mapped_column(Date)
     perdida_em: Mapped[date | None] = mapped_column(Date)
     entrou_etapa_em: Mapped[date | None] = mapped_column(Date)  # base de "dias na etapa" vs limite
     campos_custom: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # ex.: {"interesse": "Alto"}
+
+
+class OportunidadeItem(Base, Timestamped):
+    """Condições comerciais da oportunidade (0010): produtos e serviços com valores. total = qtd × unitário × (1 − desc).
+    Desconto > 0 exige justificativa. Recorrente usa a `frequencia` do item (padrão: a do produto)."""
+
+    __tablename__ = "oportunidade_item"
+    __table_args__ = (
+        CheckConstraint("quantidade > 0", name="quantidade"),
+        CheckConstraint("desconto_pct >= 0 AND desconto_pct <= 100", name="desconto"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    oportunidade_id: Mapped[int] = mapped_column(ForeignKey("oportunidade.id"), index=True)
+    produto_id: Mapped[int | None] = mapped_column(ForeignKey("produto.id"))
+    descricao: Mapped[str] = mapped_column(String(200))
+    quantidade: Mapped[Decimal] = mapped_column(Numeric(15, 3))
+    preco_unitario: Mapped[Decimal] = mapped_column(Dinheiro)
+    desconto_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0"), server_default="0")
+    justificativa_desconto: Mapped[str | None] = mapped_column(Text)
+    recorrente: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    frequencia: Mapped[str | None] = mapped_column(String(10))
+    total: Mapped[Decimal] = mapped_column(Dinheiro)
+    ordem: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class OportunidadeEvento(Base):
@@ -185,6 +217,9 @@ class Proposta(Base, Timestamped):
     total: Mapped[Decimal] = mapped_column(Dinheiro)
     # 0008: modelo usado para gerar o documento/PDF (null = o modelo padrão)
     modelo_proposta_id: Mapped[int | None] = mapped_column(ForeignKey("modelo_proposta.id"))
+    # 0010: proposta gerada das condições comerciais — cópia dos itens [{descricao, quantidade, preco_unitario,
+    # desconto_pct, recorrente, frequencia, total}]; com itens, quantidade=1 e preco_unitario=total
+    itens: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class ModeloProposta(Base, Timestamped):
@@ -209,7 +244,9 @@ class Meta(Base, Timestamped):
     __table_args__ = (
         CheckConstraint("fim >= inicio", name="periodo"),
         CheckConstraint("responsavel_tipo IN ('pessoa', 'equipe')", name="responsavel_tipo"),
-        CheckConstraint("indicador IN ('receita_unica_ganha', 'mrr_novo', 'vendas_ganhas', 'atividades_concluidas')",
+        CheckConstraint("unidade IN ('moeda', 'numero', 'percentual')", name="unidade"),
+        CheckConstraint("indicador IN ('receita_unica_ganha', 'mrr_novo', 'vendas_ganhas', 'atividades_concluidas', "
+                        "'taxa_conversao')",
                         name="indicador"),
     )
 
@@ -223,6 +260,7 @@ class Meta(Base, Timestamped):
     fim: Mapped[date] = mapped_column(Date)
     indicador: Mapped[str] = mapped_column(String(30))
     alvo: Mapped[Decimal] = mapped_column(Dinheiro)  # moeda ou quantidade, conforme o indicador
+    unidade: Mapped[str] = mapped_column(String(10), default="moeda", server_default="moeda")  # 0010
     funil_id: Mapped[int | None] = mapped_column(ForeignKey("funil.id"))
 
 
@@ -261,7 +299,8 @@ class ModeloComunicacao(Base, Timestamped):
     finalidade: Mapped[str] = mapped_column(String(20))  # prospeccao | follow_up | proposta | cobranca | renovacao
     assunto: Mapped[str | None] = mapped_column(String(200))
     conteudo: Mapped[str] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(String(10), default="rascunho", server_default="rascunho")
+    # 0010: a tela não mostra mais status; todos ficam "revisado" (usáveis em automação e envio)
+    status: Mapped[str] = mapped_column(String(10), default="revisado", server_default="revisado")
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
 
 

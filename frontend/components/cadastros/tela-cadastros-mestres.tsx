@@ -2,17 +2,18 @@
 
 /**
  * TelaCadastrosMestres — Núcleo › "Cadastros mestres" (protótipo `masters`): abas Empresas · Pessoas sobre o mesmo
- * cadastro único, e o painel Qualidade dos dados (duplicidades e mesclagem). Produtos e serviços moram na
+ * cadastro único, com o atalho para Qualidade de dados (Administração). Produtos e serviços moram na
  * Governança de ajustes: `?aba=produtos` leva para lá.
  * Lê `?aba=empresas|pessoas&id=` (links da busca global): envolva a página em <Suspense>.
  */
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/flic/page-header";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
-import { QualidadeDados } from "./qualidade-dados";
 import { TelaEmpresas } from "./tela-empresas";
 import { TelaPessoas } from "./tela-pessoas";
 
@@ -49,6 +50,7 @@ function Conteudo() {
   const id = useIdDaUrl();
   const inicial = (ABAS.find((a) => a.id === params.get("aba"))?.id ?? "empresas") as Aba;
   const [aba, setAba] = useState<Aba>(inicial);
+  const { podeVer } = useAuth();
 
   // cada aba traz as próprias ações (Importar planilha → + Empresa / + Pessoa)
   return (
@@ -75,9 +77,15 @@ function Conteudo() {
         {aba === "empresas" && <TelaEmpresas embutida idInicial={inicial === "empresas" ? id : null} />}
         {aba === "pessoas" && <TelaPessoas embutida idInicial={inicial === "pessoas" ? id : null} />}
       </div>
-      <div className="mt-6">
-        <QualidadeDados />
-      </div>
+      {podeVer("nucleo.administracao") && (
+        <p className="mt-6 text-sm text-muted">
+          Duplicidades, dados incompletos e vínculos a revisar ficam em{" "}
+          <Link href="/nucleo/qualidade" className="font-medium text-primary hover:underline">
+            Qualidade de dados
+          </Link>
+          .
+        </p>
+      )}
     </>
   );
 }

@@ -24,7 +24,7 @@ import { Dinheiro } from "@/components/flic/dinheiro";
 import { Drawer } from "@/components/flic/drawer";
 import { Etiqueta } from "@/components/flic/etiqueta";
 import { abrirAssistente } from "@/components/flic/eventos";
-import { Field, NativeSelect } from "@/components/flic/form";
+import { Field } from "@/components/flic/form";
 import { notificar } from "@/components/flic/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { cnpjValido } from "@/lib/validacao";
 import { useAuth } from "@/lib/auth";
-import { ORIGENS_EMPRESA, PAPEIS, type ConsultaCnpj, type EmpresaDetalhe, type EmpresaEntrada, type Papel, type ValoresCampos } from "@/lib/tipos-nucleo";
+import { PAPEIS, type ConsultaCnpj, type EmpresaDetalhe, type EmpresaEntrada, type Papel, type ValoresCampos } from "@/lib/tipos-nucleo";
 import { cn } from "@/lib/utils";
 
 import { CampoCnpj, erroDeDocumento, erroDocumentoLocal, preencherVazios } from "./campo-cnpj";
@@ -52,6 +52,7 @@ interface FormEmpresa extends ValorEndereco {
   nome_fantasia: string;
   segmento: string;
   porte: string;
+  tamanho: string;
   site: string;
   telefone: string;
   responsavel_id: number | null;
@@ -68,6 +69,7 @@ function formDe(e: EmpresaDetalhe | undefined, nome = "", papeis: Papel[] = ["pr
     nome_fantasia: txt(e?.nome_fantasia),
     segmento: txt(e?.segmento),
     porte: txt(e?.porte),
+    tamanho: txt(e?.tamanho),
     site: txt(e?.site),
     telefone: txt(e?.telefone),
     ...enderecoDe(e),
@@ -111,6 +113,7 @@ const ROTULOS: Record<string, string> = {
   nome_fantasia: "Nome fantasia",
   segmento: "Segmento",
   porte: "Porte",
+  tamanho: "Tamanho",
   site: "Site",
   telefone: "Telefone",
   cep: "CEP",
@@ -156,7 +159,7 @@ function Formulario({
   const [erroDocLocal, setErroDocLocal] = useState<string | null>(null);
   const set = <K extends keyof FormEmpresa>(k: K, v: FormEmpresa[K]) => setF((x) => ({ ...x, [k]: v }));
   const cp = useCamposPadroes("empresa");
-  const campo = (k: "nome" | "nome_fantasia" | "site" | "telefone") => ({
+  const campo = (k: "nome" | "nome_fantasia" | "tamanho" | "site" | "telefone") => ({
     value: f[k],
     disabled: desabilitado,
     className: "h-9",
@@ -229,6 +232,11 @@ function Formulario({
             <SelectLista tipo="porte" valor={f.porte} onChange={(v) => set("porte", v)} disabled={desabilitado} />
           </Field>
         )}
+        {cp.visivel("tamanho") && (
+          <Field label="Tamanho" obrigatorio={cp.obrigatorio("tamanho")}>
+            <Input {...campo("tamanho")} maxLength={60} placeholder="Ex.: 120 colaboradores" />
+          </Field>
+        )}
         {cp.visivel("site") && (
           <Field label="Site" obrigatorio={cp.obrigatorio("site")}>
             <Input {...campo("site")} type="url" placeholder="https://" />
@@ -261,15 +269,7 @@ function Formulario({
       </Field>
       {cp.visivel("origem") && (
         <Field label="Origem" dica="Canal de entrada do relacionamento" obrigatorio={cp.obrigatorio("origem")}>
-          <NativeSelect value={f.origem} disabled={desabilitado} onChange={(e) => set("origem", e.target.value)}>
-            <option value="">Selecionar</option>
-            {f.origem && !(ORIGENS_EMPRESA as readonly string[]).includes(f.origem) && <option value={f.origem}>{f.origem}</option>}
-            {ORIGENS_EMPRESA.map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-          </NativeSelect>
+          <SelectLista tipo="origem" valor={f.origem} onChange={(v) => set("origem", v)} disabled={desabilitado} />
         </Field>
       )}
       {cp.visivel("observacoes") && (
@@ -392,6 +392,11 @@ export function DrawerEmpresa({
       >
         {e && (
           <div className="mb-6 flex flex-col gap-4">
+            {e.unida_em_id != null && (
+              <p className="rounded-[10px] border border-amber/40 bg-amber/10 p-3 text-sm">
+                Cadastro unido em <strong>{e.unida_em_nome ?? `#${e.unida_em_id}`}</strong>. Os vínculos foram movidos para o cadastro principal.
+              </p>
+            )}
             <div className="flex flex-wrap gap-1.5">
               {!e.ativo && <Etiqueta tom="amber">Inativa</Etiqueta>}
               {e.papeis.map((p) => (

@@ -8,7 +8,7 @@
  *  - `PATCH /api/nucleo/listas/{tipo}/{id}`                { nome?, ativo? } (inativar; nada se exclui)
  *  - `POST  /api/nucleo/listas/{tipo}/reordenar`           { ids: number[] } na ordem nova
  */
-export type TipoLista = "segmento" | "porte" | "motivo_perda";
+export type TipoLista = "segmento" | "porte" | "origem" | "motivo_perda";
 
 export interface OpcaoLista {
   id: number;
@@ -31,6 +31,12 @@ export const ROTULO_LISTA: Record<TipoLista, { plural: string; singular: string;
     singular: "Porte",
     novo: "+ Porte",
     descricao: "Opções de porte no cadastro de empresas e fornecedores.",
+  },
+  origem: {
+    plural: "Origem",
+    singular: "Origem",
+    novo: "+ Origem",
+    descricao: "Opções de origem no cadastro de empresas.",
   },
   motivo_perda: {
     plural: "Motivos de perda",

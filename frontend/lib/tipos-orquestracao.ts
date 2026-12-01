@@ -33,6 +33,9 @@ export interface Automacao {
   destinatario: string | null;
   conteudo: string;
   revisar_condicoes: boolean;
+  /** ação "enviar e-mail": modelo de e-mail escolhido */
+  modelo_id?: number | null;
+  modelo_nome?: string | null;
   estado: EstadoAutomacao;
   ativada_em: string | null;
   criado_em: string;
@@ -56,6 +59,8 @@ export interface AutomacaoIn {
   destinatario: string | null;
   conteudo: string;
   revisar_condicoes: boolean;
+  /** ação "enviar e-mail": modelo de e-mail escolhido (`modelo_comunicacao` canal e-mail); o conteúdo vem dele */
+  modelo_id?: number | null;
 }
 
 export interface OpcaoCatalogo {
@@ -75,6 +80,15 @@ export interface CatalogoAutomacoes {
   funis: { id: number; nome: string; etapas: { id: number; nome: string }[] }[];
   campos: { slug: string; nome: string; objeto: string; tipo: string; opcoes: string[] }[];
   canais_conectados: string[];
+  /** modelos de e-mail para a ação "enviar e-mail" (quando o catálogo trouxer; senão a tela busca /comercial/modelos) */
+  modelos_email?: ModeloEmailAutomacao[];
+}
+
+export interface ModeloEmailAutomacao {
+  id: number;
+  nome: string;
+  assunto: string | null;
+  conteudo: string;
 }
 
 export interface ModeloAutomacao {
