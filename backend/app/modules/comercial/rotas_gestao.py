@@ -1,5 +1,8 @@
-"""Gestão: propostas, metas e forecast, desempenho, dashboards/indicadores, playbooks e modelos de comunicação."""
+"""Gestão: propostas, metas e forecast, desempenho, dashboards/indicadores e modelos de comunicação.
 
+Playbooks: rotas_playbooks.py (versionados, contrato workflows)."""
+
+import uuid
 from datetime import date
 from decimal import Decimal
 
@@ -34,7 +37,6 @@ from app.modules.comercial.models import (
     ModeloComunicacao,
     ModeloProposta,
     Oportunidade,
-    Playbook,
     Proposta,
 )
 from app.modules.comercial.schemas import (
@@ -60,9 +62,6 @@ from app.modules.comercial.schemas import (
     ModeloCriar,
     ModeloOut,
     OpcaoSimples,
-    PlaybookAtualizar,
-    PlaybookCriar,
-    PlaybookOut,
     PreviaIndicador,
     PreviaIndicadorIn,
     PreviaModeloIn,
@@ -76,6 +75,7 @@ from app.modules.comercial.schemas import (
 )
 from app.modules.financeiro.models import Titulo
 from app.modules.nucleo.models import CampoCustom, Produto
+from app.modules.orquestracao import fluxos_servico
 
 router = APIRouter(tags=["comercial · gestão"])
 
@@ -103,6 +103,16 @@ def _conferir_status(ctx: Ctx, atual: str | None, novo: str, desconto) -> None:
         ctx.exigir("financeiro.aprovacoes.editar")
     if novo in ("enviada", "aceita") and atual not in ("aprovada_internamente", "enviada", "aceita"):
         raise RegraViolada("Proposta com desconto precisa de aprovação interna antes do envio.")
+
+
+def _encaminhou_para_aprovacao(ctx: Ctx, p: Proposta) -> None:
+    """Proposta foi para "Em aprovação": evento `proposta_aprovacao` para os workflows (cada encaminhamento é uma
+    ocorrência nova; a reentrega do mesmo encaminhamento não chega aqui porque o status já não muda)."""
+    ctx.db.flush()
+    fluxos_servico.disparar(ctx.db, evento="proposta_aprovacao", modulo="comercial", objeto_tipo="proposta",
+                            objeto_id=p.id, ocorrencia=f"proposta{p.id}-v{p.versao}-aprovacao-{uuid.uuid4().hex[:12]}",
+                            dados={"oportunidade_id": p.oportunidade_id, "desconto_pct": str(p.desconto_pct),
+                                   "total": str(p.total)}, usuario_id=ctx.usuario.id)
 
 
 def _conferir_produto(db, produto_id: int | None) -> None:
@@ -157,6 +167,8 @@ def criar_proposta(dados: PropostaCriar, ctx: Ctx):
     sv.registrar_evento(db, op.id, "proposta", f"Proposta v{versao} registrada: {p.titulo} · {formatar_brl(total)}",
                         ctx.usuario.id)
     ctx.auditar("proposta.criar", "proposta", p.id, descricao=f"{p.titulo} v{versao}", depois=audit.snapshot(p))
+    if p.status == "em_aprovacao":
+        _encaminhou_para_aprovacao(ctx, p)
     db.commit()
     return _serializar_propostas(db, [p])[0]
 
@@ -194,6 +206,8 @@ def atualizar_proposta(proposta_id: int, dados: PropostaAtualizar, ctx: Ctx):
                             f"Proposta v{p.versao}: {STATUS_ROTULO[p.status]}{extra}", ctx.usuario.id)
     a, dd = audit.diff(antes, audit.snapshot(p))
     ctx.auditar("proposta.atualizar", "proposta", p.id, descricao=f"{p.titulo} v{p.versao}", antes=a, depois=dd)
+    if p.status == "em_aprovacao" and status_antes != "em_aprovacao":
+        _encaminhou_para_aprovacao(ctx, p)
     db.commit()
     return _serializar_propostas(db, [p])[0]
 
@@ -770,73 +784,6 @@ def atualizar_indicador(indicador_id: int, dados: IndicadorConfigAtualizar, ctx:
     ctx.auditar("indicador.atualizar", "indicador_config", i.id, descricao=i.nome, antes=a, depois=d)
     ctx.db.commit()
     return _serializar_indicadores(ctx, [i])[0]
-
-
-# ================================================================================================ playbooks
-def _serializar_playbooks(db, ps: list[Playbook]) -> list[PlaybookOut]:
-    funis = sv.nomes_funis(db, (p.funil_id for p in ps))
-    etapas = sv.nomes_etapas(db, (p.etapa_id for p in ps))
-    users = sv.nomes_usuarios(db, (p.responsavel_id for p in ps))
-    return [PlaybookOut.model_validate(p).model_copy(update={
-        "funil_nome": funis.get(p.funil_id), "etapa_nome": etapas.get(p.etapa_id),
-        "responsavel_nome": users.get(p.responsavel_id)}) for p in ps]
-
-
-def _validar_playbook(db, d: dict) -> None:
-    regras.validar_playbook(nome=d.get("nome"), objetivo=d.get("objetivo"), criterios_avanco=d.get("criterios_avanco"))
-    if d.get("funil_id") and db.get(Funil, d["funil_id"]) is None:
-        raise RegraViolada("Funil não encontrado.")
-    if d.get("etapa_id"):
-        e = db.get(Etapa, d["etapa_id"])
-        if e is None or (d.get("funil_id") and e.funil_id != d["funil_id"]):
-            raise RegraViolada("A etapa não pertence ao funil escolhido.")
-
-
-@router.get("/playbooks", response_model=list[PlaybookOut])
-def listar_playbooks(ctx: Ctx, q: str | None = None, funil_id: int | None = None, incluir_inativos: bool = False):
-    consulta = select(Playbook)
-    if not incluir_inativos:
-        consulta = consulta.where(Playbook.ativo.is_(True))
-    if funil_id:
-        consulta = consulta.where(Playbook.funil_id == funil_id)
-    if q and q.strip():
-        consulta = consulta.where(func.lower(Playbook.nome).like(f"%{q.strip().lower()}%"))
-    return _serializar_playbooks(ctx.db, list(ctx.db.scalars(consulta.order_by(Playbook.nome))))
-
-
-@router.get("/playbooks/{playbook_id}", response_model=PlaybookOut)
-def obter_playbook(playbook_id: int, ctx: Ctx):
-    return _serializar_playbooks(ctx.db, [sv.obter(ctx, Playbook, playbook_id, "Playbook não encontrado.",
-                                                   responsavel=None)])[0]
-
-
-@router.post("/playbooks", response_model=PlaybookOut, status_code=201)
-def criar_playbook(dados: PlaybookCriar, ctx: Ctx):
-    d = dados.model_dump()
-    _validar_playbook(ctx.db, d)
-    p = Playbook(**d)
-    ctx.db.add(p)
-    ctx.db.flush()
-    ctx.auditar("playbook.criar", "playbook", p.id, descricao=p.nome, depois=audit.snapshot(p))
-    ctx.db.commit()
-    return _serializar_playbooks(ctx.db, [p])[0]
-
-
-@router.patch("/playbooks/{playbook_id}", response_model=PlaybookOut)
-def atualizar_playbook(playbook_id: int, dados: PlaybookAtualizar, ctx: Ctx):
-    p = sv.obter(ctx, Playbook, playbook_id, "Playbook não encontrado.", responsavel=None)
-    antes = audit.snapshot(p)
-    d = dados.model_dump(exclude_unset=True)
-    if d.get("ativo") is None:
-        d.pop("ativo", None)
-    atual = {k: getattr(p, k) for k in ("nome", "objetivo", "criterios_avanco", "funil_id", "etapa_id")}
-    _validar_playbook(ctx.db, {**atual, **d})
-    for k, v in d.items():
-        setattr(p, k, v)
-    a, dd = audit.diff(antes, audit.snapshot(p))
-    ctx.auditar("playbook.atualizar", "playbook", p.id, descricao=p.nome, antes=a, depois=dd)
-    ctx.db.commit()
-    return _serializar_playbooks(ctx.db, [p])[0]
 
 
 # ================================================================================================ modelos de comunicação

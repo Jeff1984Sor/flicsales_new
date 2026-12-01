@@ -46,6 +46,7 @@ import {
   ReceiptText,
   Repeat,
   RotateCcw,
+  Route,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
@@ -143,6 +144,7 @@ export const MODULOS: Modulo[] = [
         titulo: "Operação",
         itens: [
           { label: "Hoje", href: "/financeiro", icone: Sun, recurso: "financeiro.titulos", exato: true },
+          { label: "Tarefas", href: "/financeiro/tarefas", icone: ListChecks, recurso: "financeiro.titulos" },
           { label: "A receber", href: "/financeiro/receber", icone: ReceiptText, recurso: "financeiro.titulos" },
           { label: "A pagar", href: "/financeiro/pagar", icone: HandCoins, recurso: "financeiro.aprovacoes" },
           { label: "Cobranças e acordos", href: "/financeiro/cobrancas", icone: ClipboardList, recurso: "financeiro.cobrancas" },
@@ -185,6 +187,7 @@ export const MODULOS: Modulo[] = [
           { label: "Cadastros mestres", href: "/nucleo/cadastros", icone: Database, recurso: "nucleo.cadastros" },
           { label: "Campos de dados", href: "/nucleo/campos", icone: SlidersHorizontal, recurso: "nucleo.campos" },
           { label: "Automações", href: "/nucleo/automacoes", icone: Workflow, recurso: "orquestracao.automacoes" },
+          { label: "Fluxos de trabalho", href: "/nucleo/fluxos", icone: Route, recurso: "orquestracao.fluxos" },
           { label: "Integrações", href: "/nucleo/integracoes", icone: Plug, recurso: "orquestracao.integracoes" },
           { label: "Administração", href: "/nucleo/administracao", icone: Settings2, recurso: "nucleo.administracao" },
           { label: "Auditoria", href: "/nucleo/historico", icone: History, recurso: "auditoria" },

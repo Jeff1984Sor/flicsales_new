@@ -135,6 +135,9 @@ def resolver_empresa(ctx: Contexto, *, empresa_id: int | None, empresa_nome: str
     ctx.db.flush()
     ctx.auditar("empresa.criar", "empresa", e.id, descricao=f"Empresa criada na oportunidade: {nome}",
                 depois={"nome": nome, "papeis": ["prospect"]})
+    from app.modules.nucleo.servico import cadastro_salvo
+
+    cadastro_salvo(ctx.db, e, origem_modulo="comercial", usuario_id=ctx.usuario.id)  # revisão de cadastro (workflows)
     return e
 
 
@@ -268,6 +271,7 @@ def serializar_atividades(db: Session, ats: list[Atividade], ref: date | None = 
     ops = _nomes(db, Oportunidade, (a.oportunidade_id for a in ats), "titulo")
     pids = {i for a in ats for i in (a.participantes_ids or [])}
     pessoas = {p.id: p for p in db.scalars(select(Pessoa).where(Pessoa.id.in_(pids)))} if pids else {}
+    vinculos = _vinculos_roteiro_fluxo(db, ats)
     return [AtividadeOut.model_validate(a).model_copy(update={
         "empresa_nome": empresas.get(a.empresa_id),
         "responsavel_nome": usuarios.get(a.responsavel_id),
@@ -276,7 +280,60 @@ def serializar_atividades(db: Session, ats: list[Atividade], ref: date | None = 
         "participantes_ids": list(a.participantes_ids or []),
         "participantes_detalhe": [ParticipanteOut(id=p.id, nome=p.nome, email=p.email)
                                   for i in (a.participantes_ids or []) if (p := pessoas.get(i)) is not None],
+        **vinculos.get(a.id, {}),
     }) for a in ats]
+
+
+def _vinculos_roteiro_fluxo(db: Session, ats: list[Atividade]) -> dict[int, dict[str, Any]]:
+    """Por atividade: roteiro atribuído (playbook, versão, etapa, situação da consulta), execução de workflow (fluxo,
+    versão, situação) e quem concluiu. Tudo em lote."""
+    from app.domain import playbook as dom_playbook
+    from app.modules.comercial.models import Playbook, PlaybookAplicacao, PlaybookVersao
+
+    vids = {a.playbook_versao_id for a in ats if a.playbook_versao_id}
+    aids = {a.playbook_aplicacao_id for a in ats if a.playbook_aplicacao_id}
+    xids = {a.fluxo_execucao_id for a in ats if a.fluxo_execucao_id}
+    concl = {a.concluida_por_id for a in ats if a.concluida_por_id}
+    if not (vids or aids or xids or concl):
+        return {}
+    apls = {x.id: x for x in db.scalars(select(PlaybookAplicacao).where(PlaybookAplicacao.id.in_(aids)))} if aids else {}
+    vids |= {x.playbook_versao_id for x in apls.values()}
+    versoes = {v.id: v for v in db.scalars(select(PlaybookVersao).where(PlaybookVersao.id.in_(vids)))} if vids else {}
+    pbs = {p.id: p for p in db.scalars(select(Playbook).where(
+        Playbook.id.in_({v.playbook_id for v in versoes.values()})))} if versoes else {}
+    etapas = _nomes(db, Etapa, (v.etapa_id for v in versoes.values()))
+    nomes = _nomes(db, Usuario, list(concl) + [x.confirmada_por_id for x in apls.values()])
+    execs: dict[int, Any] = {}
+    fluxos: dict[int, Any] = {}
+    if xids:
+        from app.modules.orquestracao.models import FluxoExecucao, FluxoVersao
+
+        execs = {x.id: x for x in db.scalars(select(FluxoExecucao).where(FluxoExecucao.id.in_(xids)))}
+        fv_ids = {x.fluxo_versao_id for x in execs.values()}
+        fluxos = {f.id: f for f in db.scalars(select(FluxoVersao).where(FluxoVersao.id.in_(fv_ids)))} if fv_ids else {}
+    out: dict[int, dict[str, Any]] = {}
+    for a in ats:
+        d: dict[str, Any] = {"concluida_por_nome": nomes.get(a.concluida_por_id)}
+        apl = apls.get(a.playbook_aplicacao_id)
+        v = versoes.get(a.playbook_versao_id or (apl.playbook_versao_id if apl else None))
+        if v is not None:
+            p = pbs.get(v.playbook_id)
+            d.update(playbook_id=v.playbook_id, playbook_nome=v.nome, playbook_versao=v.versao,
+                     playbook_etapa_nome=etapas.get(v.etapa_id),
+                     playbook_original=p is not None and dom_playbook.orientacao_original(
+                         versao_atribuida=v.versao, versao_atual=p.versao,
+                         playbook_ativo=p.ativo),
+                     consulta_situacao=dom_playbook.situacao_consulta(apl is not None and apl.confirmada_em is not None))
+            if apl is not None:
+                d.update(consulta_confirmada_em=apl.confirmada_em,
+                         consulta_confirmada_por_nome=nomes.get(apl.confirmada_por_id))
+        x = execs.get(a.fluxo_execucao_id)
+        if x is not None:
+            fv = fluxos.get(x.fluxo_versao_id)
+            d.update(fluxo_id=x.fluxo_id, fluxo_nome=fv.nome if fv else None, fluxo_versao=fv.versao if fv else None,
+                     fluxo_situacao=x.situacao)
+        out[a.id] = d
+    return out
 
 
 def contatos_ids_da_oportunidade(db: Session, op: Oportunidade) -> set[int]:

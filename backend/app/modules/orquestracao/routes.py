@@ -9,6 +9,7 @@
 | POST /orquestracao/ia/comunicacoes/{id}/analisar         | comercial.comunicacoes.editar (+ orquestracao.ia.ver) |
 | POST /orquestracao/acoes/executar                        | orquestracao.ia.editar (+ comercial.atividades.editar) |
 | /orquestracao/automacoes*                                | orquestracao.automacoes.ver/editar (+ acesso à área) |
+| /orquestracao/fluxos*                                    | orquestracao.fluxos.ver/editar (ver rotas_fluxos.py) |
 | GET  /orquestracao/automacoes/avisos                     | livre (só os avisos do próprio usuário) |
 | /orquestracao/integracoes*                               | orquestracao.integracoes.ver/editar |
 | /orquestracao/integracoes/whatsapp/evolution[/instancias|testar|qrcode] | orquestracao.integracoes.ver/editar |
@@ -28,7 +29,7 @@ from app.core.deps import Ctx
 from app.core.models import Usuario
 from app.core.notificador import definir_notificador
 from app.core.permissoes import adicionar_regras
-from app.modules.orquestracao import evolution, rotas_automacoes, rotas_ia, rotas_integracoes
+from app.modules.orquestracao import evolution, rotas_automacoes, rotas_fluxos, rotas_ia, rotas_integracoes
 from app.modules.orquestracao.models import Automacao, AutomacaoExecucao, IaMensagem
 
 adicionar_regras([
@@ -45,6 +46,7 @@ definir_notificador(evolution.NotificadorEvolution())
 router = APIRouter(prefix="/orquestracao", tags=["orquestracao"])
 router.include_router(rotas_ia.router)
 router.include_router(rotas_automacoes.router)
+router.include_router(rotas_fluxos.router)
 router.include_router(rotas_integracoes.router)
 
 

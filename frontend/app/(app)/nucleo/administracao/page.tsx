@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * Núcleo › Administração (protótipo `admin()`): cartões de governança, nesta ordem: Usuários e perfis · Identidade ·
+ * Núcleo › Administração (protótipo `admin()`): cartões de governança, nesta ordem: Usuários e perfis · Fluxos de trabalho · Identidade ·
  * Categorias e contas · Qualidade de dados · Governança de ajustes. Configuração da IA e Plano e consumo moram no
  * módulo Assistente; a Auditoria fica no menu lateral do Núcleo.
  */
-import { ChevronRight, Database, FolderTree, ListTree, Palette, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ChevronRight, Database, FolderTree, ListTree, Palette, Route, ShieldCheck, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 
 import { Etiqueta } from "@/components/flic/etiqueta";
@@ -22,6 +22,13 @@ interface Cartao {
 
 const CARTOES: Cartao[] = [
   { titulo: "Usuários e perfis", texto: "Quem entra, com qual perfil e escopo de registros. Equipes e e-mail de envio.", icone: ShieldCheck, href: "/configuracoes/usuarios", recurso: "nucleo.administracao" },
+  {
+    titulo: "Fluxos de trabalho",
+    texto: "Crie etapas de revisão, aprovação, distribuição e tarefas para o Comercial, o Financeiro ou os dois.",
+    icone: Route,
+    href: "/nucleo/fluxos",
+    recurso: "orquestracao.fluxos",
+  },
   { titulo: "Identidade", texto: "Nome, logo, cores e assinatura padrão de e-mail.", icone: Palette, href: "/configuracoes/identidade", recurso: "configuracoes" },
   { titulo: "Categorias e contas", texto: "Plano de categorias, centros de custo e contas financeiras.", icone: FolderTree, href: "/financeiro/categorias", recurso: "financeiro.cadastros" },
   {

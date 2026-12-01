@@ -1,6 +1,7 @@
 """Serviços do Núcleo que OUTROS módulos chamam. Assinaturas estáveis — mudar exige combinar com o coordenador.
 
 - `obter_ou_criar_empresa(db, nome, ...)`  empresa nascendo dentro da oportunidade (nome basta; sem duplicar).
+- `cadastro_salvo(db, empresa, origem_modulo=, usuario_id=)`  avisa os fluxos de trabalho que a empresa foi salva.
 - `validar_campos_custom(db, objeto, enviados, atuais=None)`  valida o JSON `campos_custom` de empresa/pessoa/
   oportunidade contra o catálogo `campo_custom` e devolve o dicionário final (levanta `RegraViolada` → 400).
 - `vinculos_da_empresa(db, empresa_id)` / `mesclar_empresas(db, destino=, origem=)`  qualidade dos dados (antigo).
@@ -80,6 +81,25 @@ def obter_ou_criar_empresa(db: Session, nome: str, *, responsavel_id: int | None
     db.add(e)
     db.flush()
     return e, True
+
+
+def modulo_do_cadastro(empresa: Empresa, origem: str | None = None) -> str:
+    """Módulo de origem de um cadastro salvo (para os fluxos de trabalho): o informado pela tela; senão Financeiro
+    quando a empresa é só fornecedor, Comercial nos demais casos."""
+    if origem in ("comercial", "financeiro"):
+        return origem
+    papeis = set(empresa.papeis)
+    return "financeiro" if papeis == {"fornecedor"} else "comercial"
+
+
+def cadastro_salvo(db: Session, empresa: Empresa, *, origem_modulo: str | None, usuario_id: int | None) -> list:
+    """Empresa criada/alterada: dispara o evento "cadastro_salvo" dos fluxos de trabalho (revisão de cadastro sem
+    e-mail financeiro). Use em TODO caminho que salva empresa (Núcleo, Financeiro e a empresa que nasce na
+    oportunidade). Não faz commit."""
+    from app.modules.orquestracao import fluxos_servico
+
+    db.flush()
+    return fluxos_servico.disparar_cadastro(db, empresa, modulo_do_cadastro(empresa, origem_modulo), usuario_id)
 
 
 def propagar_endereco_empresa(db: Session, empresa: Empresa) -> list[tuple[Pessoa, dict, dict]]:

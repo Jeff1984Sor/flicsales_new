@@ -9,6 +9,12 @@
  *  - `inicial?: Partial<AtividadeEntrada>` valores sugeridos (ex.: tarefa sugerida pela análise, origem "ia")
  *  - `titulo?: string`                     título do drawer (padrão "Nova atividade")
  *  - `aoSalvar?: (a: Atividade) => void`
+ *  - `aviso?: ReactNode`                   nota acima dos botões (ex.: atividade preparada a partir do playbook)
+ *  - `cabecalho?: ReactNode`               bloco acima do formulário (ex.: "Roteiro de apoio à tarefa")
+ *
+ * Atividade preparada pelo playbook: `inicial` traz `playbook_aplicacao_id`/`playbook_versao_id` (e a revisão da
+ * oportunidade); nada é salvo até o clique em "Salvar atividade". Tarefa com roteiro ou fluxo não troca de
+ * oportunidade (o roteiro e as evidências pertencem ao negócio original).
  *
  * Regras: Reunião exige início e fim no mesmo dia (o horário final só aparece em Reunião; nos outros tipos vai null).
  * Fuso: lista dos fusos do Brasil (GET /comercial/atividades/fusos; sem a rota, a lista local).
@@ -40,6 +46,8 @@ export function AtividadeForm({
   inicial,
   titulo,
   aoSalvar,
+  aviso,
+  cabecalho,
 }: {
   aberto: boolean;
   onFechar: () => void;
@@ -47,10 +55,17 @@ export function AtividadeForm({
   inicial?: Partial<AtividadeEntrada>;
   titulo?: string;
   aoSalvar?: (a: Atividade) => void;
+  aviso?: React.ReactNode;
+  cabecalho?: React.ReactNode;
 }) {
   return (
     <Drawer aberto={aberto} onFechar={onFechar} largura="metade" titulo={titulo ?? (atividade ? "Editar atividade" : "Nova atividade")}>
-      {aberto && <Corpo key={atividade?.id ?? "nova"} atividade={atividade} inicial={inicial} onFechar={onFechar} aoSalvar={aoSalvar} />}
+      {aberto && (
+        <>
+          {cabecalho}
+          <Corpo key={atividade?.id ?? "nova"} atividade={atividade} inicial={inicial} onFechar={onFechar} aoSalvar={aoSalvar} aviso={aviso} />
+        </>
+      )}
     </Drawer>
   );
 }
@@ -75,11 +90,13 @@ function Corpo({
   inicial,
   onFechar,
   aoSalvar,
+  aviso,
 }: {
   atividade?: Atividade | null;
   inicial?: Partial<AtividadeEntrada>;
   onFechar: () => void;
   aoSalvar?: (a: Atividade) => void;
+  aviso?: React.ReactNode;
 }) {
   const { usuario } = useAuth();
   const { data: opcoes } = useOpcoes();
@@ -103,13 +120,16 @@ function Corpo({
   // atividade antiga com fuso fora da lista continua válida até alguém trocar
   const fusosComAtual = fusos.some((f) => f.valor === fusoAtual) ? fusos : [...fusos, { valor: fusoAtual, rotulo: `${fusoAtual} (atual)` }];
   const reuniao = tipo === "reuniao";
+  // tarefa com roteiro ou fluxo (ou preparada pelo roteiro) não troca de oportunidade
+  const vinculada = !!(atividade?.playbook_versao_id || atividade?.playbook_aplicacao_id || atividade?.fluxo_execucao_id || (!atividade && inicial?.playbook_aplicacao_id));
 
   const salvar = useMutation({
     mutationFn: (corpo: AtividadeEntrada) =>
       atividade ? api.patch<Atividade>(`/comercial/atividades/${atividade.id}`, corpo) : api.post<Atividade>("/comercial/atividades", corpo),
     onSuccess: (a) => {
       invalidar();
-      notificar(atividade ? "Atividade atualizada" : "Atividade registrada");
+      notificar(atividade ? "Atividade atualizada" : inicial?.playbook_aplicacao_id ? "Atividade salva e vinculada ao roteiro" : "Atividade registrada");
+      if (a.aviso) notificar(a.aviso);
       aoSalvar?.(a);
       onFechar();
     },
@@ -142,6 +162,14 @@ function Corpo({
       objetivo: nulo(f.objetivo),
       resultado: nulo(f.resultado),
       ...(atividade ? {} : { origem: inicial?.origem ?? "manual" }),
+      // preparada pelo roteiro: referência ao playbook de origem (+ revisão da oportunidade p/ a próxima ação)
+      ...(!atividade && inicial?.playbook_aplicacao_id
+        ? {
+            playbook_aplicacao_id: inicial.playbook_aplicacao_id,
+            playbook_versao_id: inicial.playbook_versao_id ?? null,
+            oportunidade_carimbo: inicial.oportunidade_carimbo ?? null,
+          }
+        : {}),
     });
   }
 
@@ -187,10 +215,14 @@ function Corpo({
             ))}
           </NativeSelect>
         </CampoDrawer>
-        <CampoDrawer rotulo="Oportunidade">
+        <CampoDrawer
+          rotulo="Oportunidade"
+          dica={vinculada ? "Preserve a oportunidade vinculada ao roteiro desta tarefa. Crie outra atividade para um negócio diferente." : undefined}
+        >
           <NativeSelect
             name="oportunidade_id"
             value={oportunidadeId}
+            disabled={vinculada}
             onChange={(e) => {
               setOportunidadeId(e.target.value);
               setMarcados(new Set());
@@ -286,6 +318,7 @@ function Corpo({
           <Textarea name="resultado" defaultValue={base.resultado ?? ""} />
         </CampoDrawer>
       </GradeDrawer>
+      {aviso && <div className="mt-4 rounded-[8px] border-l-[3px] border-accent bg-accent/10 px-3 py-2.5 text-sm">{aviso}</div>}
       <p className="mt-4 text-xs text-muted">Atividade agenda trabalho. Não envia mensagens ou convites.</p>
       <div className="mt-5 flex gap-2">
         <Button type="submit" disabled={salvar.isPending}>

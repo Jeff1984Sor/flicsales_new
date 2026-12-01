@@ -53,6 +53,8 @@ CATALOGO: list[dict] = [
         {"id": "orquestracao.ia", "nome": "Assistente de IA (perguntar; criar ações sugeridas após revisão)",
          "acoes": VER_EDITAR},
         {"id": "orquestracao.automacoes", "nome": "Automações", "acoes": VER_EDITAR},
+        {"id": "orquestracao.fluxos", "nome": "Fluxos de trabalho (ver pendências e histórico; editar = configurar)",
+         "acoes": VER_EDITAR},
         {"id": "orquestracao.integracoes", "nome": "Integrações (agenda, e-mail, WhatsApp)", "acoes": VER_EDITAR},
     ]},
 ]
@@ -82,13 +84,14 @@ _COMERCIAL = (
     # a tela Comercial tem Empresas, Pessoas e Produtos (e a empresa pode nascer dentro da oportunidade)
     | _todas_de("nucleo.cadastros")
     | {"nucleo.campos.ver", "financeiro.titulos.ver", "orquestracao.ia.ver", "orquestracao.ia.editar",
-       "orquestracao.automacoes.ver", "orquestracao.integracoes.ver"}
+       "orquestracao.automacoes.ver", "orquestracao.integracoes.ver", "orquestracao.fluxos.ver"}
 )
 _FINANCEIRO = (
     _todas_de("financeiro") - {"financeiro.aprovacoes.editar"}  # alçada: só o Gestor aprova
     | _todas_de("nucleo.cadastros")  # a tela Financeiro tem Empresas e clientes e Fornecedores
     | {"nucleo.campos.ver", "comercial.oportunidades.ver", "comercial.propostas.ver", "orquestracao.ia.ver",
-       "orquestracao.ia.editar", "orquestracao.automacoes.ver", "orquestracao.integracoes.ver"}
+       "orquestracao.ia.editar", "orquestracao.automacoes.ver", "orquestracao.integracoes.ver",
+       "orquestracao.fluxos.ver"}
 )
 _SOMENTE_LEITURA = _todas_de("nucleo.cadastros", "nucleo.campos", "comercial", "financeiro", acoes=("ver",)) | {
     "orquestracao.ia.ver"}
@@ -175,6 +178,7 @@ _REGRAS: list[tuple[str, str, str | None]] = [
     # --- orquestração (/api/orquestracao) ---
     ("*", r"/orquestracao/(ia|assistente|leitura)", "orquestracao.ia.*e"),
     ("*", r"/orquestracao/automacoes", "orquestracao.automacoes.*e"),
+    ("*", r"/orquestracao/fluxos", "orquestracao.fluxos.*e"),
     ("*", r"/orquestracao/integracoes", "orquestracao.integracoes.*e"),
 ]
 

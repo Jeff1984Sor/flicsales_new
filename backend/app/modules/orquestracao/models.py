@@ -2,10 +2,21 @@
 (segredo cifrado, somente escrita) e conversas com a IA unificada (pergunta + resposta estruturada).
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamped, UtcDateTime, agora
@@ -118,3 +129,77 @@ class IaMensagem(Base):
     provedor: Mapped[str | None] = mapped_column(String(10))
     modelo: Mapped[str | None] = mapped_column(String(100))
     erro: Mapped[str | None] = mapped_column(Text)
+
+
+class Fluxo(Base, Timestamped):
+    """Workflow (0011, Núcleo › Administração › Fluxos de trabalho). `config` = ramos por módulo:
+    {"comercial": {...regra, responsáveis, tarefa, prazo_dias, playbook...}, "financeiro": {...}} (ver
+    app.domain.fluxos). Mudou a definição → `versao` + 1 e nova `fluxo_versao` (execuções guardam a usada)."""
+
+    __tablename__ = "fluxo"
+    __table_args__ = (
+        CheckConstraint("modelo IN ('revisao', 'aprovacao', 'distribuicao', 'tarefa')", name="modelo"),
+        CheckConstraint("aplicacao IN ('comercial', 'financeiro', 'geral')", name="aplicacao"),
+        CheckConstraint("situacao IN ('rascunho', 'ativo', 'pausado')", name="situacao"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(150))
+    modelo: Mapped[str] = mapped_column(String(12))
+    aplicacao: Mapped[str] = mapped_column(String(12))
+    situacao: Mapped[str] = mapped_column(String(10), default="rascunho", server_default="rascunho")
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    versao: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # distribuição: {"comercial": {"ultimo_id": 3}, "financeiro": {...}} (alternância/desempate)
+    estado: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    ativado_em: Mapped[datetime | None] = mapped_column(UtcDateTime())
+
+
+class FluxoVersao(Base):
+    """Snapshot imutável da definição usada pelas execuções."""
+
+    __tablename__ = "fluxo_versao"
+    __table_args__ = (UniqueConstraint("fluxo_id", "versao", name="uq_fluxo_versao"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fluxo_id: Mapped[int] = mapped_column(ForeignKey("fluxo.id"), index=True)
+    versao: Mapped[int] = mapped_column(Integer)
+    nome: Mapped[str] = mapped_column(String(150))
+    modelo: Mapped[str] = mapped_column(String(12))
+    aplicacao: Mapped[str] = mapped_column(String(12))
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    criado_em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora)
+
+
+class FluxoExecucao(Base, Timestamped):
+    """Execução de um fluxo para UMA ocorrência de evento num módulo. Idempotente por (fluxo, módulo, ocorrência).
+    situacao: aguardando_revisao | aguardando_aprovacao | em_ajustes | aprovado | reprovado | revisado | distribuido |
+    tarefa_criada | concluido | excecao. `objeto_revisao` = carimbo do objeto analisado (decisão sobre conteúdo
+    desatualizado é interrompida). `historico` = [{quando, usuario_id, acao, de, para, motivo}]."""
+
+    __tablename__ = "fluxo_execucao"
+    __table_args__ = (
+        UniqueConstraint("fluxo_id", "modulo", "ocorrencia", name="uq_fluxo_execucao_ocorrencia"),
+        CheckConstraint("modulo IN ('comercial', 'financeiro')", name="modulo"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fluxo_id: Mapped[int] = mapped_column(ForeignKey("fluxo.id"), index=True)
+    fluxo_versao_id: Mapped[int] = mapped_column(ForeignKey("fluxo_versao.id"))
+    modulo: Mapped[str] = mapped_column(String(12))
+    evento: Mapped[str] = mapped_column(String(40))
+    ocorrencia: Mapped[str] = mapped_column(String(120))
+    objeto_tipo: Mapped[str] = mapped_column(String(20))  # oportunidade | proposta | titulo | empresa | pessoa
+    objeto_id: Mapped[int] = mapped_column(Integer)
+    objeto_revisao: Mapped[str | None] = mapped_column(String(64))
+    situacao: Mapped[str] = mapped_column(String(25))
+    responsavel_atual_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"), index=True)
+    prazo: Mapped[date | None] = mapped_column(Date)
+    motivo: Mapped[str | None] = mapped_column(Text)
+    decidido_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    decidido_em: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    historico: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    teste: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # entradas de teste (homologação)
+    concluida_em: Mapped[datetime | None] = mapped_column(UtcDateTime())

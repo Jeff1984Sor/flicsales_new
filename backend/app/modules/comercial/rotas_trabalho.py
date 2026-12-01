@@ -12,6 +12,7 @@ from app.core.models import Usuario
 from app.core.schemas import EnvioEmailOut
 from app.domain import RegraViolada
 from app.domain import envio as dom_envio
+from app.domain import playbook as dom_playbook
 from app.domain.atividade import (
     FUSOS_BRASIL,
     hora_fim_efetiva,
@@ -26,7 +27,16 @@ from app.domain.painel_comercial import FORMULAS_HOJE, OportunidadeMes, forecast
 from app.domain.titulos import EM_ABERTO
 from app.modules.comercial import regras
 from app.modules.comercial import servico as sv
-from app.modules.comercial.models import Atividade, Comunicacao, Etapa, Funil, Oportunidade
+from app.modules.comercial import servico_playbook as spb
+from app.modules.comercial.models import (
+    Atividade,
+    Comunicacao,
+    Etapa,
+    Funil,
+    Oportunidade,
+    PlaybookAplicacao,
+    PlaybookVersao,
+)
 from app.modules.comercial.schemas import (
     AnaliseIn,
     AtividadeAtualizar,
@@ -48,6 +58,15 @@ from app.modules.nucleo.models import Empresa, Pessoa
 router = APIRouter(tags=["comercial · trabalho"])
 
 TIPO_ROTULO = {"tarefa": "Tarefa", "email": "E-mail", "ligacao": "Ligação", "whatsapp": "WhatsApp", "reuniao": "Reunião"}
+NAO_ENCONTRADA = "Atividade não encontrada."
+
+
+def _obter_atividade(ctx: Ctx, atividade_id: int) -> Atividade:
+    """Atividade do Comercial (as do Financeiro — `modulo='financeiro'` — ficam em /financeiro/tarefas)."""
+    a = sv.obter(ctx, Atividade, atividade_id, NAO_ENCONTRADA, visao="atividades")
+    if a.modulo == "financeiro":
+        raise HTTPException(404, NAO_ENCONTRADA)
+    return a
 
 
 # ------------------------------------------------------------------------------------------------ atividades
@@ -56,7 +75,8 @@ def listar_atividades(ctx: Ctx, tipo: str | None = None, status: str | None = No
                       oportunidade_id: int | None = None, empresa_id: int | None = None,
                       responsavel_id: int | None = None, de: date | None = None, ate: date | None = None,
                       atrasadas: bool = False):
-    consulta = ctx.filtrar_meus(select(Atividade), Atividade.responsavel_id, visao="atividades")
+    consulta = ctx.filtrar_meus(select(Atividade).where(Atividade.modulo != "financeiro"), Atividade.responsavel_id,
+                                visao="atividades")
     if tipo:
         consulta = consulta.where(Atividade.tipo == tipo)
     if status in ("pendente", "concluida"):
@@ -115,7 +135,7 @@ def responsaveis_atividades(ctx: Ctx):
 
 @router.get("/atividades/{atividade_id}", response_model=AtividadeOut)
 def obter_atividade(atividade_id: int, ctx: Ctx):
-    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.", visao="atividades")
+    a = _obter_atividade(ctx, atividade_id)
     return sv.serializar_atividades(ctx.db, [a])[0]
 
 
@@ -138,15 +158,24 @@ def criar_atividade(dados: AtividadeCriar, ctx: Ctx):
     validar_atividade(assunto=dados.assunto, tipo=dados.tipo, prazo=dados.prazo, hora_inicio=dados.hora_inicio,
                       hora_fim=hora_fim)
     fuso = validar_fuso(dados.fuso)
-    empresa_id, op = _vinculos(ctx, dados.empresa_id, dados.oportunidade_id)
+    apl, versao_id = _roteiro_da_atividade(ctx, dados)
+    oportunidade_id = dados.oportunidade_id if dados.oportunidade_id is not None else (
+        apl.oportunidade_id if apl is not None else None)
+    empresa_id, op = _vinculos(ctx, dados.empresa_id, oportunidade_id)
     ids, texto = _participantes(ctx, dados.participantes_ids, op, dados.participantes)
     a = Atividade(**dados.model_dump(exclude={"responsavel_id", "empresa_id", "fuso", "hora_fim", "participantes",
-                                              "participantes_ids"}),
+                                              "participantes_ids", "oportunidade_id", "playbook_aplicacao_id",
+                                              "playbook_versao_id", "oportunidade_carimbo"}),
+                  oportunidade_id=oportunidade_id, playbook_aplicacao_id=apl.id if apl is not None else None,
+                  playbook_versao_id=versao_id, modulo="comercial",
                   responsavel_id=sv.responsavel_efetivo(ctx, dados.responsavel_id), empresa_id=empresa_id,
                   hora_fim=hora_fim, fuso=fuso, participantes=texto, participantes_ids=ids, status="pendente")
     a.assunto = a.assunto.strip()
     ctx.db.add(a)
     ctx.db.flush()
+    atualizada, aviso = (None, None)
+    if apl is not None and op is not None:
+        atualizada, aviso = _proxima_acao_pelo_roteiro(ctx, op, apl, a, dados.oportunidade_carimbo)
     if op is not None and a.tipo == "reuniao":
         sv.registrar_evento(ctx.db, op.id, "reuniao", f"Reunião vinculada: {a.assunto} · {_quando(a)}", ctx.usuario.id)
     elif op is not None:
@@ -155,14 +184,62 @@ def criar_atividade(dados: AtividadeCriar, ctx: Ctx):
     ctx.auditar("atividade.criar", "atividade", a.id, descricao=f"{TIPO_ROTULO[a.tipo]} / {a.assunto}",
                 depois=audit.snapshot(a))
     ctx.db.commit()
-    return sv.serializar_atividades(ctx.db, [a])[0]
+    return sv.serializar_atividades(ctx.db, [a])[0].model_copy(update={"proxima_acao_atualizada": atualizada,
+                                                                       "aviso": aviso})
+
+
+def _roteiro_da_atividade(ctx: Ctx, dados: AtividadeCriar) -> tuple[PlaybookAplicacao | None, int | None]:
+    """Atividade preparada pelo playbook: aplicação de origem (mesma oportunidade) e versão atribuída."""
+    apl = None
+    versao_id = dados.playbook_versao_id
+    if dados.playbook_aplicacao_id is not None:
+        apl = ctx.db.get(PlaybookAplicacao, dados.playbook_aplicacao_id)
+        if apl is None:
+            raise RegraViolada("Roteiro de origem não encontrado. Prepare a atividade de novo pelo playbook.")
+        if dados.oportunidade_id is not None and dados.oportunidade_id != apl.oportunidade_id:
+            raise RegraViolada(dom_playbook.MSG_TROCA_OPORTUNIDADE)
+        if versao_id is not None and versao_id != apl.playbook_versao_id:
+            raise RegraViolada("A versão do roteiro não corresponde à consulta de origem. Prepare a atividade de novo.")
+        versao_id = apl.playbook_versao_id
+    elif versao_id is not None and ctx.db.get(PlaybookVersao, versao_id) is None:
+        raise RegraViolada("Versão do playbook não encontrada.")
+    return apl, versao_id
+
+
+def _proxima_acao_pelo_roteiro(ctx: Ctx, op: Oportunidade, apl: PlaybookAplicacao, a: Atividade,
+                               carimbo: str | None) -> tuple[bool, str | None]:
+    """Atividade preparada pelo roteiro da etapa ATUAL atualiza a próxima ação da oportunidade, salvo mudança
+    concorrente (carimbo diferente do rascunho) ou roteiro de etapa anterior: aí preserva e avisa."""
+    entrada = spb.entrada_atual(ctx.db, op)
+    da_etapa_atual = (entrada is not None and apl.entrada_id == entrada.id) or (
+        entrada is None and apl.entrada_id is None)
+    atual = dom_playbook.carimbo_proxima_acao(proxima_acao=op.proxima_acao, proxima_acao_prazo=op.proxima_acao_prazo,
+                                              etapa_id=op.etapa_id, entrada_id=entrada.id if entrada else None)
+    atualizar, aviso = dom_playbook.decidir_proxima_acao(
+        da_etapa_atual=da_etapa_atual, oportunidade_aberta=op.resultado == "aberta", carimbo_enviado=carimbo,
+        carimbo_atual=atual)
+    if not atualizar:
+        return False, aviso
+    antes = audit.snapshot(op)
+    op.proxima_acao, op.proxima_acao_prazo = a.assunto, a.prazo
+    prazo = a.prazo.strftime("%d/%m/%Y")
+    sv.registrar_evento(ctx.db, op.id, "proxima_acao", f"Próxima ação: {a.assunto} até {prazo} (preparada pelo "
+                        "playbook)", ctx.usuario.id)
+    a_, d_ = audit.diff(antes, audit.snapshot(op))
+    ctx.auditar("oportunidade.atualizar", "oportunidade", op.id, descricao=f"{op.titulo} · próxima ação pelo playbook",
+                antes=a_, depois=d_)
+    return True, None
 
 
 @router.patch("/atividades/{atividade_id}", response_model=AtividadeOut)
 def atualizar_atividade(atividade_id: int, dados: AtividadeAtualizar, ctx: Ctx):
-    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.", visao="atividades")
+    a = _obter_atividade(ctx, atividade_id)
     antes = audit.snapshot(a)
     d = dados.model_dump(exclude_unset=True)
+    if "oportunidade_id" in d:  # AC18: roteiro e evidências não mudam de negócio em silêncio
+        dom_playbook.validar_troca_oportunidade(
+            atual=a.oportunidade_id, nova=d["oportunidade_id"],
+            tem_roteiro_ou_fluxo=bool(a.playbook_aplicacao_id or a.playbook_versao_id or a.fluxo_execucao_id))
     tipo = d.get("tipo") or a.tipo
     hora_fim = hora_fim_efetiva(tipo, d.get("hora_fim", a.hora_fim))  # deixou de ser reunião → sem horário final
     validar_atividade(assunto=d.get("assunto", a.assunto), tipo=tipo,
@@ -202,10 +279,16 @@ def atualizar_atividade(atividade_id: int, dados: AtividadeAtualizar, ctx: Ctx):
 
 @router.post("/atividades/{atividade_id}/concluir", response_model=AtividadeOut)
 def concluir_atividade(atividade_id: int, dados: ConcluirIn, ctx: Ctx):
-    a = sv.obter(ctx, Atividade, atividade_id, "Atividade não encontrada.", visao="atividades")
+    """Consulta exigida e não confirmada → 400 (o front abre o roteiro indicado: `playbook_aplicacao_id`)."""
+    a = _obter_atividade(ctx, atividade_id)
     antes = audit.snapshot(a)
     a.status = validar_conclusao(a.status)
+    apl = ctx.db.get(PlaybookAplicacao, a.playbook_aplicacao_id) if a.playbook_aplicacao_id else None
+    dom_playbook.validar_conclusao_com_consulta(
+        exige_consulta=a.exige_consulta and apl is not None,
+        consulta_confirmada=apl is not None and apl.confirmada_em is not None)
     a.concluida_em = agora()
+    a.concluida_por_id = ctx.usuario.id
     if dados.resultado and dados.resultado.strip():
         a.resultado = dados.resultado.strip()
     if a.oportunidade_id:
@@ -216,6 +299,9 @@ def concluir_atividade(atividade_id: int, dados: ConcluirIn, ctx: Ctx):
         sv.registrar_evento(ctx.db, a.oportunidade_id, tipo, texto, ctx.usuario.id)
     a_, d_ = audit.diff(antes, audit.snapshot(a))
     ctx.auditar("atividade.concluir", "atividade", a.id, descricao=a.assunto, antes=a_, depois=d_)
+    from app.modules.orquestracao import fluxos_servico
+
+    fluxos_servico.tarefa_concluida(ctx.db, a, ctx.usuario.id)  # fecha a execução do fluxo quando é a última tarefa
     ctx.db.commit()
     return sv.serializar_atividades(ctx.db, [a])[0]
 
@@ -358,7 +444,8 @@ def hoje_comercial(ctx: Ctx, funil_id: int | None = None):
     nome_negociacao = etapas[ultima_por_funil[funil.id]].nome if funil and funil.id in ultima_por_funil else None
 
     pendentes = list(db.scalars(ctx.filtrar_meus(
-        select(Atividade).where(Atividade.status == "pendente"), Atividade.responsavel_id, visao="atividades")
+        select(Atividade).where(Atividade.status == "pendente", Atividade.modulo != "financeiro"),
+        Atividade.responsavel_id, visao="atividades")
         .order_by(Atividade.prazo, Atividade.hora_inicio, Atividade.id)))
     do_dia = [a for a in pendentes if a.prazo <= ref]
     agenda = [a for a in pendentes if a.prazo == ref]

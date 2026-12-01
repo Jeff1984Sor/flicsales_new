@@ -26,6 +26,9 @@ import { abrirAssistente } from "@/components/flic/eventos";
 import { NativeSelect } from "@/components/flic/form";
 import { Fonte } from "@/components/flic/fonte";
 import { notificar } from "@/components/flic/toast";
+import { useConcluirAtividade } from "@/components/playbooks/concluir-atividade";
+import { PlaybookDaEtapa } from "@/components/playbooks/playbook-etapa";
+import { RoteiroDaTarefa, temRoteiro } from "@/components/playbooks/roteiro-tarefa";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -139,6 +142,14 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
       notificar("Oportunidade reaberta");
     },
   });
+
+  // "Ver tarefa do workflow" no card do playbook: abre a ficha da tarefa
+  const abrirTarefa = (tarefaId: number) => {
+    api
+      .get<Atividade>(`/comercial/atividades/${tarefaId}`)
+      .then(setAtividade)
+      .catch((e: unknown) => notificar(e instanceof Error ? e.message : "Não foi possível abrir a tarefa."));
+  };
 
   const fechar = () => {
     setAba("historico");
@@ -297,7 +308,13 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
 
               {/* direita: dados cadastrados */}
               <aside className="min-w-0 space-y-4">
-                <DadosOportunidade o={o} campos={(opcoes?.campos ?? []).filter((c) => c.objeto === "oportunidade")} editar={editar} onEditar={() => setEdicao(true)} />
+                <DadosOportunidade
+                  o={o}
+                  campos={(opcoes?.campos ?? []).filter((c) => c.objeto === "oportunidade")}
+                  editar={editar}
+                  onEditar={() => setEdicao(true)}
+                  playbook={<PlaybookDaEtapa oportunidadeId={o.id} responsavelId={o.responsavel_id} onAbrirTarefa={abrirTarefa} />}
+                />
                 <ContatosOportunidade oportunidadeId={o.id} empresaId={o.empresa_id} editar={editar} />
                 <Recebiveis o={o} />
               </aside>
@@ -320,7 +337,12 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
       />
       <PropostaDrawer proposta={proposta} onTrocar={setProposta} />
       <AtividadeForm aberto={novaAtividade} onFechar={() => setNovaAtividade(false)} inicial={o ? { oportunidade_id: o.id, empresa_id: o.empresa_id } : undefined} />
-      <AtividadeForm aberto={!!atividade} atividade={atividade} onFechar={() => setAtividade(null)} />
+      <AtividadeForm
+        aberto={!!atividade}
+        atividade={atividade}
+        onFechar={() => setAtividade(null)}
+        cabecalho={atividade ? <RoteiroDaTarefa atividade={atividade} /> : undefined}
+      />
       <CriarEmailDrawer aberto={email} onFechar={() => setEmail(false)} oportunidade={o ?? null} />
     </>
   );
@@ -352,7 +374,19 @@ function valorCampo(c: CampoOpcao, v: unknown): React.ReactNode {
   return String(v);
 }
 
-function DadosOportunidade({ o, campos, editar, onEditar }: { o: OportunidadeDetalhe; campos: CampoOpcao[]; editar: boolean; onEditar: () => void }) {
+function DadosOportunidade({
+  o,
+  campos,
+  editar,
+  onEditar,
+  playbook,
+}: {
+  o: OportunidadeDetalhe;
+  campos: CampoOpcao[];
+  editar: boolean;
+  onEditar: () => void;
+  playbook?: React.ReactNode;
+}) {
   const calculado = !!o.tem_itens;
   return (
     <section className="card-surface p-4" aria-label="Dados da oportunidade">
@@ -370,6 +404,10 @@ function DadosOportunidade({ o, campos, editar, onEditar }: { o: OportunidadeDet
         <Linha rotulo="Responsável">{o.responsavel_nome ?? "—"}</Linha>
         <Linha rotulo="Funil">{o.funil_nome ?? "—"}</Linha>
         <Linha rotulo="Etapa">{o.resultado === "aberta" ? (o.etapa_nome ?? "—") : o.resultado === "ganha" ? "Ganha" : "Perdida"}</Linha>
+      </dl>
+      {/* playbook da etapa: logo depois da identificação do negócio e antes dos valores */}
+      {playbook}
+      <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
         <Linha rotulo="Previsão">{o.previsao_fechamento ? data(o.previsao_fechamento) : "Não definida"}</Linha>
         <Linha rotulo="Interesse">{o.interesse_rotulo ?? rotuloInteresse(o.interesse)}</Linha>
         <Linha rotulo="Valor único">
@@ -571,18 +609,12 @@ function AbaAtividades({
   onNova: () => void;
   onAbrir: (a: Atividade) => void;
 }) {
-  const invalidar = useInvalidarComercial();
   const { data: lista, isPending } = useQuery({
     queryKey: [CHAVE, "atividades", "oportunidade", oportunidadeId],
     queryFn: () => api.get<Atividade[]>("/comercial/atividades", { oportunidade_id: oportunidadeId }),
   });
-  const concluir = useMutation({
-    mutationFn: (a: Atividade) => api.post<Atividade>(`/comercial/atividades/${a.id}/concluir`, {}),
-    onSuccess: (a) => {
-      invalidar();
-      notificar(`Concluída: ${a.assunto}`);
-    },
-  });
+  // consulta exigida e pendente: o servidor recusa e o roteiro da tarefa abre com a mensagem
+  const concluir = useConcluirAtividade();
   return (
     <>
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -607,6 +639,12 @@ function AbaAtividades({
                   {rotuloTipoAtividade(a.tipo)} · {data(a.prazo)}
                   {a.hora_inicio ? ` · ${hora(a.hora_inicio)}` : ""} · {a.responsavel_nome}
                 </span>
+                {temRoteiro(a) && (
+                  <span className="block text-xs text-primary">
+                    Playbook: {a.playbook_nome ?? "roteiro da etapa"} · v{a.playbook_versao ?? 1}
+                    {a.consulta_situacao === "confirmada" ? " · consulta confirmada" : a.exige_consulta ? " · consulta exigida" : ""}
+                  </span>
+                )}
               </button>
               {a.status === "concluida" ? (
                 <Etiqueta tom="green">Concluída</Etiqueta>
@@ -614,7 +652,7 @@ function AbaAtividades({
                 <>
                   {a.atrasada && <Etiqueta tom="amber">Atrasada</Etiqueta>}
                   {editar && (
-                    <Button size="sm" variant="outline" onClick={() => concluir.mutate(a)} disabled={concluir.isPending}>
+                    <Button size="sm" variant="outline" onClick={() => concluir.concluir(a)} disabled={concluir.pendente}>
                       <Check /> Concluir
                     </Button>
                   )}
@@ -624,6 +662,7 @@ function AbaAtividades({
           ))}
         </ul>
       )}
+      {concluir.painel}
     </>
   );
 }

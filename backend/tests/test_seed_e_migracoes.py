@@ -136,8 +136,9 @@ def test_migracao_0001_num_sqlite_limpo_bate_com_os_modelos(tmp_path):
     assert "DIFF []" in r.stdout, r.stdout
     # 43 (0003: empresa_socio, empresa_anexo; 0006: campo_padrao_config, opcao_lista; 0007: config_email_usuario;
     # 0008: modelo_proposta; 0009: equipe, equipe_usuario, oportunidade_contato, chat_conversa, chat_participante,
-    # chat_mensagem; 0010: oportunidade_item, uniao_cadastro, duplicidade_ignorada) + alembic_version
-    assert "TABELAS 53" in r.stdout, r.stdout
+    # chat_mensagem; 0010: oportunidade_item, uniao_cadastro, duplicidade_ignorada; 0011: fluxo, fluxo_versao, fluxo_execucao,
+    # playbook_versao, playbook_aplicacao, oportunidade_etapa_entrada) + alembic_version
+    assert "TABELAS 59" in r.stdout, r.stdout
 
 
 def test_unicos_da_especificacao_existem():

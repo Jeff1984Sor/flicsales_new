@@ -12,6 +12,7 @@ from app.modules.comercial import (
     rotas_chat,  # chat interno (contrato parte 3, §6); regras de permissão no próprio arquivo
     rotas_gestao,
     rotas_oportunidades,
+    rotas_playbooks,  # playbooks versionados, card da etapa e aplicação do roteiro (contrato workflows)
     rotas_proposta_documento,
     rotas_trabalho,
     rotas_whatsapp,  # WhatsApp pela Evolution (contrato 11/2026, parte B)
@@ -23,12 +24,16 @@ adicionar_regras([
     # proposta automatizada + PDF (contrato 11/2026)
     ("*", r"/comercial/modelos-proposta", "comercial.recursos.*e"),
     ("POST", r"/comercial/oportunidades/\d+/proposta-automatica$", "comercial.propostas.editar"),
+    # roteiro na oportunidade (T06): preparar a próxima atividade não grava nada → ver; ler → ver; gravar → editar
+    ("POST", r"/comercial/playbook-aplicacoes/\d+/proxima-atividade$", "comercial.oportunidades.ver"),
+    ("*", r"/comercial/playbook-aplicacoes", "comercial.oportunidades.*e"),
 ])
 
 router = APIRouter(prefix="/comercial")
 router.include_router(rotas_oportunidades.router)
 router.include_router(rotas_trabalho.router)
 router.include_router(rotas_gestao.router)
+router.include_router(rotas_playbooks.router)
 router.include_router(rotas_proposta_documento.router)
 router.include_router(rotas_whatsapp.router)
 router.include_router(rotas_chat.router)

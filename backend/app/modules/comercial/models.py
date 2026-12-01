@@ -144,6 +144,7 @@ class Atividade(Base, Timestamped):
     __table_args__ = (
         CheckConstraint("tipo IN ('tarefa', 'email', 'ligacao', 'whatsapp', 'reuniao')", name="tipo"),
         CheckConstraint("status IN ('pendente', 'concluida')", name="status"),
+        CheckConstraint("modulo IN ('comercial', 'financeiro')", name="modulo"),
         Index("ix_atividade_responsavel_prazo", "responsavel_id", "prazo"),
     )
 
@@ -166,6 +167,15 @@ class Atividade(Base, Timestamped):
     status: Mapped[str] = mapped_column(String(10), default="pendente", server_default="pendente")
     concluida_em: Mapped[datetime | None] = mapped_column(UtcDateTime())
     origem: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")  # manual|automacao|ia
+    # 0011 (workflows e playbooks): tarefa do Financeiro (ligada a um título) ou do Comercial
+    modulo: Mapped[str] = mapped_column(String(12), default="comercial", server_default="comercial")
+    titulo_id: Mapped[int | None] = mapped_column(ForeignKey("titulo.id"), index=True)
+    fluxo_execucao_id: Mapped[int | None] = mapped_column(ForeignKey("fluxo_execucao.id"), index=True)
+    # roteiro ATRIBUÍDO (fica mesmo se o playbook ganhar versão nova ou for pausado)
+    playbook_versao_id: Mapped[int | None] = mapped_column(ForeignKey("playbook_versao.id"))
+    playbook_aplicacao_id: Mapped[int | None] = mapped_column(ForeignKey("playbook_aplicacao.id"), index=True)
+    exige_consulta: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    concluida_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
 
 
 class Comunicacao(Base, Timestamped):
@@ -277,7 +287,68 @@ class Playbook(Base, Timestamped):
     objecoes: Mapped[str | None] = mapped_column(Text)
     proxima_acao_padrao: Mapped[str | None] = mapped_column(Text)
     responsavel_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
-    ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # Ativo | Pausado
+    # 0011: versão atual (cada mudança de conteúdo/vínculo/orientação gera playbook_versao nova e imutável)
+    versao: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    versao_atual_id: Mapped[int | None] = mapped_column(ForeignKey("playbook_versao.id", use_alter=True))
+
+
+class PlaybookVersao(Base):
+    """Conteúdo IMUTÁVEL de uma versão do playbook (0011). Tarefas e aplicações apontam para a versão atribuída.
+    perguntas/criterios: [{"id": "p1", "texto": "..."}] (id estável entre versões)."""
+
+    __tablename__ = "playbook_versao"
+    __table_args__ = (UniqueConstraint("playbook_id", "versao", name="uq_playbook_versao"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    playbook_id: Mapped[int] = mapped_column(ForeignKey("playbook.id"), index=True)
+    versao: Mapped[int] = mapped_column(Integer)
+    nome: Mapped[str] = mapped_column(String(150))
+    funil_id: Mapped[int | None] = mapped_column(ForeignKey("funil.id"))
+    etapa_id: Mapped[int | None] = mapped_column(ForeignKey("etapa.id"))
+    objetivo: Mapped[str] = mapped_column(Text)
+    perguntas: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    criterios: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    objecoes: Mapped[str | None] = mapped_column(Text)
+    proxima_acao: Mapped[str | None] = mapped_column(Text)
+    responsavel_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    criado_em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora)
+
+
+class OportunidadeEtapaEntrada(Base):
+    """Cada ENTRADA da oportunidade numa etapa (0011). `ocorrencia` identifica o evento (reentrega da mesma ocorrência
+    não duplica; sair e voltar = nova entrada = novo contexto de playbook/workflow)."""
+
+    __tablename__ = "oportunidade_etapa_entrada"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    oportunidade_id: Mapped[int] = mapped_column(ForeignKey("oportunidade.id"), index=True)
+    funil_id: Mapped[int] = mapped_column(ForeignKey("funil.id"))
+    etapa_id: Mapped[int] = mapped_column(ForeignKey("etapa.id"))
+    entrou_em: Mapped[datetime] = mapped_column(UtcDateTime(), default=agora)
+    ocorrencia: Mapped[str] = mapped_column(String(80), unique=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+
+
+class PlaybookAplicacao(Base, Timestamped):
+    """Aplicação do roteiro numa oportunidade (0011): oportunidade + entrada na etapa + versão atribuída. Oportunidade e
+    tarefa do mesmo contexto compartilham a MESMA aplicação. `revisao` = controle de concorrência (otimista)."""
+
+    __tablename__ = "playbook_aplicacao"
+    __table_args__ = (UniqueConstraint("entrada_id", "playbook_versao_id", name="uq_playbook_aplicacao_contexto"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    oportunidade_id: Mapped[int] = mapped_column(ForeignKey("oportunidade.id"), index=True)
+    entrada_id: Mapped[int | None] = mapped_column(ForeignKey("oportunidade_etapa_entrada.id"))
+    playbook_versao_id: Mapped[int] = mapped_column(ForeignKey("playbook_versao.id"))
+    respostas: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {pergunta_id: texto}
+    criterios_marcados: Mapped[list[str]] = mapped_column(JSON, default=list)  # [criterio_id]
+    observacoes: Mapped[str | None] = mapped_column(Text)
+    confirmada_em: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    confirmada_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    confirmacao_origem: Mapped[str | None] = mapped_column(String(20))  # oportunidade | tarefa | fluxo
+    revisao: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 
 class ModeloComunicacao(Base, Timestamped):

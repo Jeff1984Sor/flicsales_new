@@ -1,12 +1,12 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CalendarCheck, CalendarDays } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { AtividadeForm } from "@/components/comercial/atividade-form";
-import { CHAVE, hora, useInvalidarComercial, useUsuarios } from "@/components/comercial/dados";
+import { CHAVE, hora, useUsuarios } from "@/components/comercial/dados";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { type Coluna, DataTable } from "@/components/flic/data-table";
 import { Drawer } from "@/components/flic/drawer";
@@ -14,7 +14,9 @@ import { Etiqueta } from "@/components/flic/etiqueta";
 import { useAtalhoNovo } from "@/components/flic/eventos";
 import { NativeSelect } from "@/components/flic/form";
 import { PageHeader } from "@/components/flic/page-header";
-import { notificar } from "@/components/flic/toast";
+import { useConcluirAtividade } from "@/components/playbooks/concluir-atividade";
+import { ConsultaPlaybook } from "@/components/playbooks/consulta-playbook";
+import { RoteiroDaTarefa, temRoteiro } from "@/components/playbooks/roteiro-tarefa";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -53,13 +55,13 @@ function useResponsaveis(): ResponsaveisAtividades {
 export default function AtividadesPage() {
   const { pode, podeVer } = useAuth();
   const editar = pode("comercial.atividades.editar");
-  const invalidar = useInvalidarComercial();
   const [q, setQ] = useState("");
   const [chip, setChip] = useState("todos");
   const [responsavel, setResponsavel] = useState("");
   const [agenda, setAgenda] = useState(false);
   const responsaveis = useResponsaveis();
   const [form, setForm] = useState<{ aberto: boolean; atividade: Atividade | null }>({ aberto: false, atividade: null });
+  const [roteiro, setRoteiro] = useState<Atividade | null>(null);
   useAtalhoNovo(() => editar && setForm({ aberto: true, atividade: null }));
 
   const filtro = {
@@ -74,13 +76,8 @@ export default function AtividadesPage() {
     queryFn: () => api.get<Atividade[]>("/comercial/atividades", filtro),
   });
 
-  const concluir = useMutation({
-    mutationFn: (a: Atividade) => api.post<Atividade>(`/comercial/atividades/${a.id}/concluir`, {}),
-    onSuccess: (a) => {
-      invalidar();
-      notificar(`Concluída: ${a.assunto}`);
-    },
-  });
+  // consulta exigida e pendente: o servidor recusa e o roteiro da tarefa abre com a mensagem
+  const concluir = useConcluirAtividade();
 
   const colunas: Coluna<Atividade>[] = [
     {
@@ -93,6 +90,29 @@ export default function AtividadesPage() {
             {a.empresa_nome ?? "Sem empresa vinculada"}
             {a.oportunidade_titulo ? ` · ${a.oportunidade_titulo}` : ""}
           </p>
+          {temRoteiro(a) && (
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-primary">
+              <span>
+                Playbook: {a.playbook_nome ?? "roteiro da etapa"} · v{a.playbook_versao ?? 1}
+              </span>
+              {a.consulta_situacao === "confirmada" ? (
+                <Etiqueta tom="green">Consulta confirmada</Etiqueta>
+              ) : a.exige_consulta ? (
+                <Etiqueta tom="amber">Consulta exigida</Etiqueta>
+              ) : null}
+              <button
+                type="button"
+                className="font-semibold underline-offset-4 hover:underline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRoteiro(a);
+                }}
+              >
+                Consultar playbook
+              </button>
+            </p>
+          )}
+          {a.fluxo_execucao_id && <p className="text-xs text-muted">Workflow: {a.fluxo_nome ?? "fluxo de trabalho"}</p>}
         </>
       ),
     },
@@ -138,7 +158,7 @@ export default function AtividadesPage() {
               Editar
             </Button>
             {a.status !== "concluida" && (
-              <Button variant="outline" size="sm" onClick={() => concluir.mutate(a)} disabled={concluir.isPending}>
+              <Button variant="outline" size="sm" onClick={() => concluir.concluir(a)} disabled={concluir.pendente}>
                 Concluir
               </Button>
             )}
@@ -173,6 +193,8 @@ export default function AtividadesPage() {
             { titulo: "Responsável", valor: (a) => a.responsavel_nome ?? "" },
             { titulo: "Prazo", valor: (a) => data(a.prazo) },
             { titulo: "Status", valor: (a) => (a.status === "concluida" ? "Concluída" : "Pendente") },
+            { titulo: "Playbook", valor: (a) => (temRoteiro(a) ? `${a.playbook_nome ?? ""} · v${a.playbook_versao ?? 1}` : "") },
+            { titulo: "Consulta", valor: (a) => (temRoteiro(a) ? (a.consulta_situacao === "confirmada" ? "Confirmada" : "Pendente") : "") },
           ],
         }}
       >
@@ -194,7 +216,19 @@ export default function AtividadesPage() {
         vazio={{ icone: CalendarCheck, titulo: "Nenhuma atividade por aqui.", descricao: "Uma próxima ação visível para cada relacionamento." }}
       />
       <AgendaSincronizacao aberto={agenda} onFechar={() => setAgenda(false)} podeVerIntegracoes={podeVer("orquestracao.integracoes")} />
-      <AtividadeForm aberto={form.aberto} atividade={form.atividade} onFechar={() => setForm({ aberto: false, atividade: null })} />
+      <AtividadeForm
+        aberto={form.aberto}
+        atividade={form.atividade}
+        onFechar={() => setForm({ aberto: false, atividade: null })}
+        cabecalho={form.atividade ? <RoteiroDaTarefa atividade={form.atividade} /> : undefined}
+      />
+      <ConsultaPlaybook
+        aberto={roteiro != null}
+        aplicacaoId={roteiro?.playbook_aplicacao_id ?? null}
+        atividadeId={roteiro?.id ?? null}
+        onFechar={() => setRoteiro(null)}
+      />
+      {concluir.painel}
     </>
   );
 }

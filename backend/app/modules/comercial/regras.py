@@ -14,7 +14,9 @@ from app.domain.painel_comercial import validar_unidade_meta
 TIPOS_EVENTO = ("criada", "etapa", "ganha", "perdida", "reaberta", "proxima_acao", "proposta", "reuniao", "nota",
                 # parte 4: anotação do usuário, troca de responsável, atividade criada/concluída, condições comerciais
                 # (itens), e-mail enviado pelo card
-                "anotacao", "responsavel", "atividade", "atividade_concluida", "item", "email")
+                "anotacao", "responsavel", "atividade", "atividade_concluida", "item", "email",
+                # 0011: consulta ao playbook da etapa confirmada
+                "playbook")
 
 CANAIS_COMUNICACAO = ("reuniao", "email", "whatsapp", "notas")
 CANAIS_MODELO = ("email", "whatsapp", "ligacao", "reuniao")

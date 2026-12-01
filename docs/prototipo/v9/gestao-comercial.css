@@ -1,0 +1,62 @@
+.shell>main{min-width:0}
+.mg-view{font-size:1rem;line-height:1.5}
+.mg-view h1{font-size:2rem;letter-spacing:-.06rem}
+.mg-view h2{font-size:1.1rem;margin-bottom:1rem}
+.mg-view h3{font-size:1rem}
+.mg-view .eyebrow,.mg-drawer .eyebrow{font-size:.75rem;letter-spacing:.08em}
+.mg-view .crumb,.mg-view .banner,.mg-view small,.mg-view .tag{font-size:.8125rem}
+.mg-view .metric strong{font-size:1.75rem}
+.mg-view .metric small{display:block}
+.mg-view button,.mg-drawer button,.mg-drawer label,.mg-drawer input,.mg-drawer select{font-size:.875rem}
+.mg-view .metrics{gap:12px}
+.mg-view .pagehead{align-items:flex-start}
+.mg-view .pagehead .row{flex-shrink:0}
+.mg-filters{display:flex;gap:20px;align-items:flex-end;flex-wrap:wrap;padding:16px 20px}
+.mg-filters label{font-size:.875rem;display:grid;gap:6px;flex:1;min-width:160px}
+.mg-filters input,.mg-filters select{font-size:.9375rem}
+.mg-filters p{font-size:.8125rem;margin-left:auto;max-width:220px}
+.mg-view .insight{border-left:4px solid #0057D9;align-items:flex-start}
+.mg-view .insight p{font-size:.9375rem}
+.mg-view .insight button{margin-top:8px}
+.mg-columns{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px}
+.mg-columns>*{min-width:0}
+.mg-kpi-line{display:flex;justify-content:space-between;gap:14px;align-items:baseline;margin-bottom:12px}
+.mg-kpi-line strong{font-size:1.65rem}
+.mg-progress{height:12px;display:flex;background:#E6ECF5;border-radius:8px;overflow:hidden;margin:12px 0}
+.mg-progress span{display:block;height:100%}
+.mg-progress .won{background:#0057D9}.mg-progress .forecast{background:#00D1C1}
+.mg-key{display:flex;gap:16px;flex-wrap:wrap;font-size:.8125rem;color:#596579}
+.mg-key span:before{content:'';display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:2px;background:#0057D9}
+.mg-key span:nth-child(2):before{background:#00D1C1}
+.mg-guide{background:#0B1020;color:#fff;border-color:#0B1020}
+.mg-guide .eyebrow{color:#00D1C1}.mg-guide p{font-size:.9375rem;color:#DFE7F5}
+.mg-guide h2{margin:12px 0}.mg-guide button{margin-top:14px;background:#00D1C1;border-color:#00D1C1}
+.mg-view table{font-size:.875rem;min-width:760px}
+.mg-view .tablewrap{overflow:auto}
+.mg-view th{font-size:.75rem;letter-spacing:.025rem}
+.mg-view td{vertical-align:top;padding:16px 10px}
+.mg-view td p{font-size:.8125rem}
+.mg-person{display:flex;align-items:center;gap:10px}
+.mg-person i{background:#E9F1FF;color:#0057D9;border-radius:50%;width:34px;height:34px;display:grid;place-items:center;font-style:normal}
+.mg-person-progress{height:5px;background:#E6ECF5;border-radius:5px;width:105px;margin-top:7px;overflow:hidden}
+.mg-person-progress span{display:block;height:100%;background:#0057D9}
+.mg-priority{border-top:1px solid #DCE2EC;padding:18px 0}
+.mg-priority:last-child{padding-bottom:0}
+.mg-priority-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.mg-priority h3{margin:0}.mg-priority p{font-size:.875rem;margin:7px 0}
+.mg-priority button{margin-top:6px}
+.mg-status{display:inline-block;font-size:.75rem;background:#FFF1DB;color:#825015;padding:4px 8px;border-radius:5px;white-space:nowrap}
+.mg-status.good{background:#DEF6F2;color:#14594F}
+.mg-stage{margin:20px 0}.mg-stage .mg-kpi-line{font-size:.875rem;margin-bottom:7px}
+.mg-stage .mg-progress{height:8px;margin:7px 0}
+.mg-stage .mg-progress span{background:#0A84FF}
+.mg-method{font-size:.875rem;margin-top:4px}.mg-method summary{font-size:.875rem}
+.mg-method details{font-size:.875rem}
+.mg-empty{padding:24px 0;color:#596579}
+.mg-drawer{font-size:1rem;line-height:1.6}
+.mg-drawer h2{margin-top:12px}.mg-drawer p{font-size:.9375rem}
+.mg-drawer .answer{font-size:.9375rem}.mg-drawer .source{font-size:.8125rem}
+.mg-drawer form button{margin-top:22px}.mg-drawer .mg-method{font-size:.875rem}
+.mg-drawer .row{margin-top:16px}
+@media(max-width:1200px){.mg-view .pagehead{flex-direction:column}.mg-columns{grid-template-columns:minmax(0,1fr)}.mg-view .insight{flex-wrap:wrap}.mg-view .insight button{margin-left:0}}
+@media(max-width:760px){.mg-view h1{font-size:1.7rem}.mg-view .metric strong{font-size:1.35rem}.mg-view .metric{min-width:0}.mg-view .metric span{font-size:.875rem}.mg-view .pagehead .row{flex-shrink:1}.mg-filters{gap:12px}.mg-filters p{margin:0;max-width:none}.mg-view .panelhead{gap:10px;flex-wrap:wrap}.mg-priority-head{flex-wrap:wrap}.mg-kpi-line strong{font-size:1.4rem}.mg-view .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

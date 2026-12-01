@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.core.db import hoje
 from app.modules.nucleo.models import CampoCustom
-from tests.comercial.conftest import funil_demo, oportunidade, usuario
+from tests.comercial.conftest import etapa, funil_demo, oportunidade, usuario
 
 API = "/api/comercial"
 
@@ -187,17 +187,23 @@ def test_dashboard_e_indicador_configuravel(client, gestor, leitura, demo):
 # ================================================================================================ playbooks e modelos
 def test_playbook_crud(client, gestor, leitura, demo):
     f = funil_demo(demo)
-    r = client.post(f"{API}/playbooks", headers=gestor, json={"nome": "Discovery B2B", "funil_id": f.id,
-                                                              "objetivo": "Mapear dor", "criterios_avanco": "  "})
-    assert r.status_code == 400 and r.json()["detail"] == "Informe os critérios para avançar."
+    e = etapa(demo, "Entrada")
+    r = client.post(f"{API}/playbooks", headers=gestor, json={"nome": "Entrada B2B", "funil_id": f.id,
+                                                              "etapa_id": e.id, "objetivo": "Mapear dor",
+                                                              "criterios_avanco": "  ", "proxima_acao": "Ligar"})
+    assert r.status_code == 400 and r.json()["detail"].startswith("Informe os critérios para avançar")
+    # formato antigo (texto, uma linha por item) continua aceito e vira itens com id estável
     r = client.post(f"{API}/playbooks", headers=gestor, json={
-        "nome": "Discovery B2B", "funil_id": f.id, "objetivo": "Mapear dor e decisor",
-        "criterios_avanco": "Necessidade e decisor confirmados", "perguntas_discovery": "Qual o impacto?"})
+        "nome": "Entrada B2B", "funil_id": f.id, "etapa_id": e.id, "objetivo": "Mapear dor e decisor",
+        "criterios_avanco": "Necessidade e decisor confirmados", "perguntas_discovery": "Qual o impacto?",
+        "proxima_acao_padrao": "Agendar discovery"})
     assert r.status_code == 201, r.text
     p = r.json()
+    assert p["criterios"] == [{"id": "c1", "texto": "Necessidade e decisor confirmados"}]
+    assert p["perguntas"] == [{"id": "p1", "texto": "Qual o impacto?"}] and p["versao"] == 1
     r = client.patch(f"{API}/playbooks/{p['id']}", headers=gestor, json={"ativo": False})
-    assert r.status_code == 200 and r.json()["ativo"] is False
-    assert client.get(f"{API}/playbooks", headers=gestor).json() == []
+    assert r.status_code == 200 and r.json()["ativo"] is False and r.json()["versao"] == 1
+    assert [x["nome"] for x in client.get(f"{API}/playbooks", headers=gestor).json()] == ["Discovery consultivo"]
     assert client.post(f"{API}/playbooks", headers=leitura, json={}).status_code == 403
     assert client.get(f"{API}/playbooks/999", headers=gestor).status_code == 404
 

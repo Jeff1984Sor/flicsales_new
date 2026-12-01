@@ -375,6 +375,36 @@ export interface Atividade {
   concluida_em: string | null;
   origem: "manual" | "ia" | "automacao";
   atrasada: boolean;
+  // --- 0011 (workflows e playbooks) ---
+  /** Comercial (padrão) ou Financeiro (tarefa ligada a um título; não aparece na lista do Comercial). */
+  modulo?: "comercial" | "financeiro";
+  titulo_id?: number | null;
+  /** Execução do fluxo de trabalho que gerou a tarefa (+ nome, versão da definição e situação). */
+  fluxo_execucao_id?: number | null;
+  fluxo_id?: number | null;
+  fluxo_nome?: string | null;
+  fluxo_versao?: number | null;
+  fluxo_situacao?: string | null;
+  /** Roteiro ATRIBUÍDO à tarefa (versão original, mesmo se o playbook mudou ou foi pausado). */
+  playbook_versao_id?: number | null;
+  playbook_aplicacao_id?: number | null;
+  playbook_id?: number | null;
+  playbook_nome?: string | null;
+  playbook_versao?: number | null;
+  playbook_etapa_nome?: string | null;
+  /** A versão atribuída não é mais a atual do catálogo (ou o roteiro foi pausado). */
+  playbook_original?: boolean;
+  /** A tarefa só conclui com a consulta ao roteiro confirmada. */
+  exige_consulta?: boolean;
+  consulta_situacao?: SituacaoConsulta | null;
+  consulta_confirmada_em?: string | null;
+  consulta_confirmada_por_nome?: string | null;
+  concluida_por_id?: number | null;
+  concluida_por_nome?: string | null;
+  /** Só na criação a partir do rascunho do roteiro: a próxima ação da oportunidade foi atualizada? */
+  proxima_acao_atualizada?: boolean | null;
+  /** Aviso do servidor ao salvar (ex.: a próxima ação da oportunidade mudou e não foi sobrescrita). */
+  aviso?: string | null;
 }
 
 /** Fusos do Brasil aceitos nas atividades (espelha `FUSOS_BRASIL` do backend; GET /comercial/atividades/fusos). */
@@ -416,6 +446,11 @@ export interface AtividadeEntrada {
   objetivo?: string | null;
   resultado?: string | null;
   origem?: "manual" | "ia" | "automacao";
+  /** Atividade preparada a partir de um roteiro (Preparar próxima atividade). */
+  playbook_aplicacao_id?: number | null;
+  playbook_versao_id?: number | null;
+  /** Carimbo da oportunidade quando o rascunho foi preparado (se mudou, o servidor não sobrescreve a próxima ação). */
+  oportunidade_carimbo?: string | null;
 }
 
 // ---------------------------------------------------------------------------------------------- comunicações
@@ -726,6 +761,34 @@ export interface Dashboard {
 }
 
 // ---------------------------------------------------------------------------------------------- playbooks e modelos
+/** Pergunta ou critério do roteiro, com `id` estável entre versões ("p1…", "c1…"). Na gravação, item novo vai sem `id`
+ * (o servidor numera sem reaproveitar ids antigos). */
+export interface ItemRoteiro {
+  id: string;
+  texto: string;
+}
+
+export interface ItemRoteiroEntrada {
+  id?: string;
+  texto: string;
+}
+
+export type SituacaoConsulta = "pendente" | "confirmada";
+export type OrigemConsulta = "oportunidade" | "tarefa" | "fluxo";
+export type SituacaoPlaybook = "ativo" | "pausado";
+
+/** Vínculos de uso do playbook (card do catálogo). */
+export interface UsoPlaybook {
+  /** Oportunidades abertas no funil+etapa do roteiro. */
+  oportunidades_na_etapa: number;
+  /** Aplicações (consultas) em oportunidades, todas as versões. */
+  aplicacoes: number;
+  /** Tarefas que receberam o roteiro, todas as versões. */
+  tarefas: number;
+  tarefas_pendentes: number;
+}
+
+/** GET /comercial/playbooks[?incluir_inativos=true] · GET /comercial/playbooks/{id} */
 export interface Playbook {
   id: number;
   nome: string;
@@ -734,13 +797,219 @@ export interface Playbook {
   etapa_id: number | null;
   etapa_nome: string | null;
   objetivo: string;
-  perguntas_discovery: string | null;
-  criterios_avanco: string;
+  perguntas: ItemRoteiro[];
+  criterios: ItemRoteiro[];
   objecoes: string | null;
-  proxima_acao_padrao: string | null;
+  proxima_acao: string | null;
+  /** Responsável pelo conteúdo. */
   responsavel_id: number | null;
   responsavel_nome: string | null;
+  /** Ativo = pode ser escolhido em novas atribuições; Pausado preserva as consultas históricas. */
   ativo: boolean;
+  situacao: SituacaoPlaybook;
+  versao: number;
+  versao_atual_id: number | null;
+  versao_autor_id: number | null;
+  versao_autor_nome: string | null;
+  versao_criada_em: string | null;
+  uso: UsoPlaybook;
+  /** Formato antigo (uma linha por item), mantido para quem já usa a rota. */
+  perguntas_discovery: string | null;
+  criterios_avanco: string;
+  proxima_acao_padrao: string | null;
+}
+
+/** POST /comercial/playbooks · PATCH /comercial/playbooks/{id}. Outro ativo no funil+etapa → 400 com o nome dele. */
+export interface PlaybookEntrada {
+  nome: string;
+  funil_id: number | null;
+  etapa_id: number | null;
+  objetivo: string;
+  perguntas: ItemRoteiroEntrada[];
+  criterios: ItemRoteiroEntrada[];
+  objecoes: string | null;
+  proxima_acao: string | null;
+  responsavel_id: number | null;
+  ativo: boolean;
+}
+
+export interface ConsultaRoteiro {
+  situacao: SituacaoConsulta;
+  confirmada_em?: string | null;
+  confirmada_por_id?: number | null;
+  confirmada_por_nome?: string | null;
+  origem?: string | null;
+}
+
+export interface ContagemCriterios {
+  feitos: number;
+  total: number;
+}
+
+/** Identificação de uma versão do roteiro. `original` = orientação original da tarefa (catálogo mudou ou pausou). */
+export interface RoteiroResumo {
+  playbook_id: number;
+  nome: string;
+  versao: number;
+  versao_id: number;
+  funil_id: number | null;
+  funil_nome: string | null;
+  etapa_id: number | null;
+  etapa_nome: string | null;
+  objetivo: string;
+  situacao: SituacaoPlaybook;
+  versao_atual: number | null;
+  original: boolean;
+}
+
+export interface RoteiroCompleto extends RoteiroResumo {
+  perguntas: ItemRoteiro[];
+  criterios: ItemRoteiro[];
+  objecoes: string | null;
+  proxima_acao: string | null;
+}
+
+/** Execução de fluxo de trabalho vinculada. */
+export interface WorkflowVinculo {
+  execucao_id: number;
+  fluxo_id: number;
+  fluxo_nome: string | null;
+  versao: number | null;
+  situacao: string;
+}
+
+export interface TarefaVinculo {
+  id: number;
+  assunto: string;
+  tipo: string;
+  responsavel_id: number;
+  responsavel_nome: string | null;
+  prazo: string;
+  status: "pendente" | "concluida";
+  exige_consulta: boolean;
+  fluxo_execucao_id: number | null;
+}
+
+/** GET /comercial/oportunidades/{id}/playbook — card "Playbook da etapa" (abrir não cria nada). */
+export interface PlaybookEtapa {
+  oportunidade_id: number;
+  /** Oportunidade ganha ou perdida: o card prioriza o histórico. */
+  encerrada: boolean;
+  funil_id: number | null;
+  funil_nome: string | null;
+  etapa_id: number | null;
+  etapa_nome: string | null;
+  situacao: "com_roteiro" | "sem_roteiro";
+  playbook: RoteiroResumo | null;
+  /** null = consulta ainda não iniciada (o T06 cria pelo contexto). */
+  aplicacao_id: number | null;
+  consulta: ConsultaRoteiro;
+  criterios: ContagemCriterios;
+  workflow: WorkflowVinculo | null;
+  tarefa: TarefaVinculo | null;
+  pode_criar_roteiro: boolean;
+  /** Quem pode resolver a configuração do roteiro (vazio quando o próprio usuário pode). */
+  mantenedores: { id: number; nome: string }[];
+  historico_qtd: number;
+}
+
+/** GET /comercial/oportunidades/{id}/playbook/historico (todas as etapas e versões, mais recente primeiro). */
+export interface ConsultaPlaybookHistorico {
+  aplicacao_id: number;
+  playbook_id: number;
+  playbook_nome: string;
+  versao: number;
+  funil_nome: string | null;
+  etapa_id: number | null;
+  etapa_nome: string | null;
+  entrou_em: string | null;
+  /** É o contexto da entrada atual da oportunidade. */
+  etapa_atual: boolean;
+  consulta: ConsultaRoteiro;
+  criterios: ContagemCriterios;
+  respostas_qtd: number;
+  tarefas: TarefaVinculo[];
+  atualizado_em: string;
+}
+
+/** Aplicação do roteiro (T06): a mesma pela oportunidade, pela tarefa e pelo fluxo. */
+export interface AplicacaoPlaybook {
+  id: number;
+  /** Controle de concorrência: devolva ao salvar (409 se mudou, com a atual). */
+  revisao: number;
+  oportunidade_id: number;
+  oportunidade_titulo: string;
+  oportunidade_aberta: boolean;
+  empresa_id: number | null;
+  empresa_nome: string | null;
+  /** Funil/etapa da APLICAÇÃO (da entrada na etapa). */
+  funil_id: number | null;
+  funil_nome: string | null;
+  etapa_id: number | null;
+  etapa_nome: string | null;
+  /** Etapa em que a oportunidade está agora. */
+  etapa_atual_nome: string | null;
+  etapa_atual: boolean;
+  aviso_etapa: string | null;
+  entrada_id: number | null;
+  entrou_em: string | null;
+  /** Responsável pela atividade (tarefa vinculada) ou, sem tarefa, pelo negócio. */
+  responsavel_id: number | null;
+  responsavel_nome: string | null;
+  playbook: RoteiroCompleto;
+  /** "Orientação original da tarefa…" quando o catálogo mudou de versão ou pausou. */
+  aviso_original: string | null;
+  respostas: Record<string, string>;
+  criterios_marcados: string[];
+  observacoes: string | null;
+  criterios_contagem: ContagemCriterios;
+  consulta: ConsultaRoteiro;
+  /** Tarefas que compartilham esta aplicação (pendentes primeiro). */
+  tarefas: TarefaVinculo[];
+  atualizado_em: string;
+}
+
+/** PUT /comercial/playbook-aplicacoes/{id} — grava só o enviado; não confirma. */
+export interface AplicacaoPlaybookEntrada {
+  respostas?: Record<string, string | null>;
+  criterios_marcados?: string[];
+  observacoes?: string | null;
+  revisao: number;
+}
+
+/** POST /comercial/playbook-aplicacoes/{id}/confirmar — salva o enviado e registra a confirmação (não marca critérios). */
+export interface ConfirmarConsultaEntrada extends AplicacaoPlaybookEntrada {
+  origem: OrigemConsulta;
+}
+
+/** 409 ao salvar/confirmar: a aplicação mudou desde que foi aberta. */
+export interface ConflitoAplicacao {
+  detail: string;
+  atual: AplicacaoPlaybook;
+}
+
+/** POST /comercial/playbook-aplicacoes/{id}/proxima-atividade — rascunho NÃO salvo; o usuário revisa e confirma. */
+export interface RascunhoAtividade {
+  assunto: string;
+  tipo: TipoAtividade;
+  responsavel_id: number | null;
+  responsavel_nome?: string | null;
+  empresa_id: number | null;
+  empresa_nome?: string | null;
+  oportunidade_id: number;
+  oportunidade_titulo?: string;
+  objetivo: string | null;
+  prazo: string;
+  hora_inicio: string | null;
+  hora_fim: string | null;
+  fuso: string;
+  participantes_ids: number[];
+  playbook_aplicacao_id: number;
+  playbook_versao_id: number;
+  oportunidade_carimbo: string | null;
+  /** false = roteiro de etapa anterior: a atividade não altera a próxima ação da etapa atual. */
+  etapa_atual: boolean;
+  aviso?: string | null;
 }
 
 export type CanalModelo = "email" | "whatsapp" | "ligacao" | "reuniao";

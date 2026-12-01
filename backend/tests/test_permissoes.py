@@ -22,7 +22,7 @@ RECURSOS_ESPERADOS = {
     "comercial.atividades", "comercial.comunicacoes", "comercial.propostas", "comercial.metas", "comercial.desempenho",
     "comercial.recursos", "financeiro.titulos", "financeiro.baixas", "financeiro.aprovacoes", "financeiro.caixa",
     "financeiro.cobrancas", "financeiro.recorrencias", "financeiro.cadastros", "orquestracao.ia",
-    "orquestracao.automacoes", "orquestracao.integracoes", "configuracoes",
+    "orquestracao.automacoes", "orquestracao.fluxos", "orquestracao.integracoes", "configuracoes",
 }
 
 

@@ -57,11 +57,16 @@ from app.modules.financeiro.schemas import (
 )
 from app.modules.financeiro.servico import filtrar_direcao_visivel, pode_ver_caixa, pode_ver_pagar
 from app.modules.nucleo.models import Categoria, CentroCusto, ContaFinanceira, Empresa, Pessoa
+from app.modules.orquestracao import fluxos_servico
 
 # prévia de modelo não grava nada: basta ver as cobranças (o padrão de POST seria `editar`)
 adicionar_regras([("POST", r"/financeiro/cobrancas/\d+/modelos/\d+/previa$", "financeiro.cobrancas.ver")])
 
 router = APIRouter(prefix="/financeiro", tags=["financeiro"])
+
+from app.modules.financeiro import rotas_tarefas  # noqa: E402  (Tarefas do Financeiro: workflows)
+
+router.include_router(rotas_tarefas.router)
 
 APROVAR = "financeiro.aprovacoes.editar"
 EstadoTitulo = Literal["todos", "aberto", "rascunho", "parcial", "liquidado", "cancelado", "vencido"]
@@ -198,6 +203,17 @@ def _aplicar_aprovacao(ctx: Ctx, t: Titulo, nova: str | None) -> None:
     t.aprovado_por_id, t.aprovado_em = (ctx.usuario.id, agora()) if nova == "aprovado" else (None, None)
 
 
+def _fluxos_da_aprovacao(ctx: Ctx, t: Titulo, *, antes: str | None) -> None:
+    """Workflows: pagamento encaminhado para aprovação (pendente) dispara o fluxo; aprovado por aqui fecha a
+    execução pendente."""
+    if t.direcao != "pagar":
+        return
+    if t.aprovacao == "aprovado" and antes != "aprovado":
+        fluxos_servico.aprovado_em_aprovacoes(ctx.db, t, ctx.usuario)
+    elif t.aprovacao == "pendente":
+        fluxos_servico.disparar_pagamento(ctx.db, t, ctx.usuario.id)
+
+
 @router.post("/titulos", response_model=TituloOut, status_code=201)
 def criar_titulo(dados: TituloIn, ctx: Ctx):
     _exigir_direcao(ctx, dados.direcao)
@@ -212,6 +228,7 @@ def criar_titulo(dados: TituloIn, ctx: Ctx):
     ctx.db.add(t)
     ctx.db.flush()
     ctx.auditar("titulo.criar", "titulo", t.id, descricao=f"{t.direcao} / {t.descricao}", depois=audit.snapshot(t))
+    _fluxos_da_aprovacao(ctx, t, antes=None)
     ctx.db.commit()
     return _saida(ctx, [t])[0]
 
@@ -233,6 +250,7 @@ _OBRIGATORIOS = {"empresa_id": "o cliente ou fornecedor", "descricao": "a descri
 @router.patch("/titulos/{titulo_id}", response_model=TituloOut)
 def editar_titulo(titulo_id: int, dados: TituloAtualizar, ctx: Ctx):
     t = _titulo(ctx, titulo_id, travar=True)
+    aprovacao_antes = t.aprovacao
     if t.status == "cancelado":
         raise RegraViolada("Título cancelado não pode ser editado.")
     if t.id in op.baixas_ativas_por_titulo(ctx.db, {t.id}):
@@ -255,6 +273,9 @@ def editar_titulo(titulo_id: int, dados: TituloAtualizar, ctx: Ctx):
         setattr(t, k, v)
     a, dep = audit.diff(antes, audit.snapshot(t))
     ctx.auditar("titulo.editar", "titulo", t.id, descricao=t.descricao, antes=a, depois=dep)
+    if a or dep:
+        ctx.db.flush()
+        _fluxos_da_aprovacao(ctx, t, antes=aprovacao_antes)
     ctx.db.commit()
     return _saida(ctx, [t])[0]
 
@@ -267,6 +288,7 @@ def confirmar_titulo(titulo_id: int, ctx: Ctx):
     t.confirmado_em = agora()
     ctx.auditar("titulo.confirmar", "titulo", t.id, descricao=f"{t.descricao} (recebível confirmado, sem baixa)",
                 antes={"status": "rascunho"}, depois={"status": t.status})
+    _fluxos_da_aprovacao(ctx, t, antes=t.aprovacao)
     ctx.db.commit()
     return _saida(ctx, [t])[0]
 
@@ -293,6 +315,7 @@ def aprovar_titulo(titulo_id: int, ctx: Ctx):
     t.aprovado_por_id, t.aprovado_em = ctx.usuario.id, agora()
     ctx.auditar("titulo.aprovar", "titulo", t.id, descricao=f"Pagamento aprovado: {t.descricao}",
                 antes={"aprovacao": antes}, depois={"aprovacao": t.aprovacao, "aprovado_por_id": ctx.usuario.id})
+    fluxos_servico.aprovado_em_aprovacoes(ctx.db, t, ctx.usuario)  # fecha a execução pendente do workflow
     ctx.db.commit()
     return _saida(ctx, [t])[0]
 

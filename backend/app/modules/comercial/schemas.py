@@ -423,6 +423,10 @@ class AtividadeCriar(BaseModel):
     objetivo: Texto = None
     resultado: Texto = None
     origem: Literal["manual", "ia", "automacao"] = "manual"
+    # atividade preparada pelo playbook (T06 › Preparar próxima atividade)
+    playbook_aplicacao_id: int | None = None
+    playbook_versao_id: int | None = None
+    oportunidade_carimbo: str | None = Field(default=None, max_length=64)
 
 
 class AtividadeAtualizar(BaseModel):
@@ -470,6 +474,30 @@ class AtividadeOut(Schema):
     concluida_em: datetime | None
     origem: str
     atrasada: bool = False
+    # 0011: módulo, título, workflow e roteiro
+    modulo: str = "comercial"
+    titulo_id: int | None = None
+    fluxo_execucao_id: int | None = None
+    fluxo_id: int | None = None
+    fluxo_nome: str | None = None
+    fluxo_versao: int | None = None
+    fluxo_situacao: str | None = None
+    playbook_versao_id: int | None = None
+    playbook_aplicacao_id: int | None = None
+    playbook_id: int | None = None
+    playbook_nome: str | None = None
+    playbook_versao: int | None = None
+    playbook_etapa_nome: str | None = None
+    playbook_original: bool = False
+    exige_consulta: bool = False
+    consulta_situacao: Literal["pendente", "confirmada"] | None = None
+    consulta_confirmada_em: datetime | None = None
+    consulta_confirmada_por_nome: str | None = None
+    concluida_por_id: int | None = None
+    concluida_por_nome: str | None = None
+    # só na criação a partir do rascunho do playbook: a próxima ação da oportunidade foi atualizada? (senão, aviso)
+    proxima_acao_atualizada: bool | None = None
+    aviso: str | None = None
 
 
 # ------------------------------------------------------------------------------------------------ comunicações
@@ -850,16 +878,30 @@ class DashboardOut(BaseModel):
 
 
 # ------------------------------------------------------------------------------------------------ playbooks e modelos
+class ItemRoteiro(BaseModel):
+    """Pergunta ou critério do roteiro. `id` estável entre versões (ausente = item novo; o servidor numera)."""
+
+    id: str | None = Field(default=None, max_length=20)
+    texto: str = Field(max_length=2000)
+
+
 class PlaybookCriar(BaseModel):
+    """Seção 05. Listas `perguntas`/`criterios` (preferidas) ou o formato antigo em texto (uma linha por item:
+    `perguntas_discovery`/`criterios_avanco`). `proxima_acao` (ou `proxima_acao_padrao`). Responsável ausente = autor."""
+
     nome: str = Field(min_length=1, max_length=150)
     funil_id: int | None = None
     etapa_id: int | None = None
     objetivo: str = Field(min_length=1)
+    perguntas: list[ItemRoteiro | str] | None = Field(default=None, max_length=50)
+    criterios: list[ItemRoteiro | str] | None = Field(default=None, max_length=50)
     perguntas_discovery: Texto = None
-    criterios_avanco: str = Field(min_length=1)
+    criterios_avanco: Texto = None
     objecoes: Texto = None
+    proxima_acao: Texto = None
     proxima_acao_padrao: Texto = None
     responsavel_id: int | None = None
+    ativo: bool = True
 
 
 class PlaybookAtualizar(BaseModel):
@@ -867,12 +909,22 @@ class PlaybookAtualizar(BaseModel):
     funil_id: int | None = None
     etapa_id: int | None = None
     objetivo: str | None = Field(default=None, min_length=1)
+    perguntas: list[ItemRoteiro | str] | None = Field(default=None, max_length=50)
+    criterios: list[ItemRoteiro | str] | None = Field(default=None, max_length=50)
     perguntas_discovery: Texto = None
-    criterios_avanco: str | None = Field(default=None, min_length=1)
+    criterios_avanco: Texto = None
     objecoes: Texto = None
+    proxima_acao: Texto = None
     proxima_acao_padrao: Texto = None
     responsavel_id: int | None = None
     ativo: bool | None = None
+
+
+class UsoPlaybookOut(BaseModel):
+    oportunidades_na_etapa: int = 0  # abertas no funil + etapa do roteiro
+    aplicacoes: int = 0  # aplicações em oportunidades (todas as versões)
+    tarefas: int = 0  # tarefas que receberam este roteiro (todas as versões)
+    tarefas_pendentes: int = 0
 
 
 class PlaybookOut(Schema):
@@ -883,13 +935,226 @@ class PlaybookOut(Schema):
     etapa_id: int | None
     etapa_nome: str | None = None
     objetivo: str
-    perguntas_discovery: str | None
-    criterios_avanco: str
+    perguntas: list[ItemRoteiro] = []
+    criterios: list[ItemRoteiro] = []
     objecoes: str | None
-    proxima_acao_padrao: str | None
+    proxima_acao: str | None = None
     responsavel_id: int | None
     responsavel_nome: str | None = None
     ativo: bool
+    situacao: Literal["ativo", "pausado"] = "ativo"
+    versao: int = 1
+    versao_atual_id: int | None = None
+    versao_autor_id: int | None = None
+    versao_autor_nome: str | None = None
+    versao_criada_em: datetime | None = None
+    uso: UsoPlaybookOut = UsoPlaybookOut()
+    # formato antigo (uma linha por item), mantido para quem já usa a rota
+    perguntas_discovery: str | None
+    criterios_avanco: str
+    proxima_acao_padrao: str | None
+
+
+class PlaybookVersaoOut(Schema):
+    id: int
+    playbook_id: int
+    versao: int
+    nome: str
+    funil_id: int | None
+    funil_nome: str | None = None
+    etapa_id: int | None
+    etapa_nome: str | None = None
+    objetivo: str
+    perguntas: list[ItemRoteiro] = []
+    criterios: list[ItemRoteiro] = []
+    objecoes: str | None
+    proxima_acao: str | None
+    responsavel_id: int | None
+    autor_id: int | None
+    autor_nome: str | None = None
+    criado_em: datetime
+    atual: bool = False
+
+
+# ------------------------------------------------------------------------------------------------ roteiro na oportunidade
+class ConsultaOut(BaseModel):
+    situacao: Literal["pendente", "confirmada"]
+    confirmada_em: datetime | None = None
+    confirmada_por_id: int | None = None
+    confirmada_por_nome: str | None = None
+    origem: str | None = None
+
+
+class CriteriosContagemOut(BaseModel):
+    feitos: int
+    total: int
+
+
+class RoteiroResumoOut(BaseModel):
+    playbook_id: int
+    nome: str
+    versao: int
+    versao_id: int
+    funil_id: int | None
+    funil_nome: str | None = None
+    etapa_id: int | None
+    etapa_nome: str | None = None
+    objetivo: str
+    situacao: Literal["ativo", "pausado"]
+    versao_atual: int | None = None  # versão atual do catálogo
+    original: bool = False  # orientação original da tarefa (o catálogo mudou de versão ou pausou)
+
+
+class WorkflowVinculoOut(BaseModel):
+    execucao_id: int
+    fluxo_id: int
+    fluxo_nome: str | None = None
+    versao: int | None = None
+    situacao: str
+
+
+class TarefaVinculoOut(BaseModel):
+    id: int
+    assunto: str
+    tipo: str
+    responsavel_id: int
+    responsavel_nome: str | None = None
+    prazo: date
+    status: str
+    exige_consulta: bool = False
+    fluxo_execucao_id: int | None = None
+
+
+class PessoaRefOut(BaseModel):
+    id: int
+    nome: str
+
+
+class PlaybookEtapaOut(BaseModel):
+    """Card "Playbook da etapa" (T05). Abrir NÃO cria nada. `situacao`: com_roteiro | sem_roteiro."""
+
+    oportunidade_id: int
+    encerrada: bool
+    funil_id: int | None
+    funil_nome: str | None = None
+    etapa_id: int | None
+    etapa_nome: str | None = None
+    situacao: Literal["com_roteiro", "sem_roteiro"]
+    playbook: RoteiroResumoOut | None = None
+    aplicacao_id: int | None = None  # None = consulta ainda não iniciada (POST …/playbook-aplicacoes/contexto cria)
+    consulta: ConsultaOut
+    criterios: CriteriosContagemOut
+    workflow: WorkflowVinculoOut | None = None
+    tarefa: TarefaVinculoOut | None = None
+    pode_criar_roteiro: bool = False
+    mantenedores: list[PessoaRefOut] = []
+    historico_qtd: int = 0
+
+
+class HistoricoRoteiroOut(BaseModel):
+    aplicacao_id: int
+    playbook_id: int
+    playbook_nome: str
+    versao: int
+    funil_nome: str | None = None
+    etapa_id: int | None
+    etapa_nome: str | None = None
+    entrou_em: datetime | None = None
+    etapa_atual: bool = False  # é o contexto da entrada atual
+    consulta: ConsultaOut
+    criterios: CriteriosContagemOut
+    respostas_qtd: int = 0
+    tarefas: list[TarefaVinculoOut] = []
+    atualizado_em: datetime
+
+
+class RoteiroCompletoOut(RoteiroResumoOut):
+    perguntas: list[ItemRoteiro] = []
+    criterios: list[ItemRoteiro] = []
+    objecoes: str | None = None
+    proxima_acao: str | None = None
+
+
+class AplicacaoOut(BaseModel):
+    """T06 — mesma experiência pela oportunidade, pela tarefa ou pela execução do fluxo."""
+
+    id: int
+    revisao: int
+    oportunidade_id: int
+    oportunidade_titulo: str
+    oportunidade_aberta: bool
+    empresa_id: int | None = None
+    empresa_nome: str | None = None
+    funil_id: int | None = None
+    funil_nome: str | None = None
+    etapa_id: int | None = None  # etapa da APLICAÇÃO (da entrada)
+    etapa_nome: str | None = None
+    etapa_atual_nome: str | None = None  # etapa em que a oportunidade está agora
+    etapa_atual: bool  # a aplicação é da entrada atual da oportunidade
+    aviso_etapa: str | None = None
+    entrada_id: int | None = None
+    entrou_em: datetime | None = None
+    responsavel_id: int | None = None  # responsável pela atividade (tarefa vinculada) ou do negócio
+    responsavel_nome: str | None = None
+    playbook: RoteiroCompletoOut
+    aviso_original: str | None = None
+    respostas: dict[str, str] = {}
+    criterios_marcados: list[str] = []
+    observacoes: str | None = None
+    criterios_contagem: CriteriosContagemOut
+    consulta: ConsultaOut
+    tarefas: list[TarefaVinculoOut] = []
+    atualizado_em: datetime
+
+
+class AplicacaoContextoIn(BaseModel):
+    """Obter-ou-criar: pela tarefa (`atividade_id`) → a aplicação da tarefa (versão original); pela oportunidade →
+    entrada atual + versão ativa."""
+
+    oportunidade_id: int | None = None
+    atividade_id: int | None = None
+
+
+class AplicacaoSalvarIn(BaseModel):
+    respostas: dict[str, str | None] | None = None
+    criterios_marcados: list[str] | None = Field(default=None, max_length=100)
+    observacoes: Texto = None
+    revisao: int
+
+
+class AplicacaoConfirmarIn(BaseModel):
+    """Confirma a consulta (salva junto o preenchimento enviado, se houver). NÃO marca critérios."""
+
+    origem: Literal["oportunidade", "tarefa", "fluxo"]
+    revisao: int
+    respostas: dict[str, str | None] | None = None
+    criterios_marcados: list[str] | None = Field(default=None, max_length=100)
+    observacoes: Texto = None
+
+
+class ProximaAtividadeOut(BaseModel):
+    """Rascunho da próxima atividade (NADA é salvo). Envie de volta em POST /comercial/atividades com
+    `playbook_aplicacao_id`, `playbook_versao_id` e `oportunidade_carimbo`."""
+
+    assunto: str
+    tipo: str = "reuniao"
+    responsavel_id: int | None
+    responsavel_nome: str | None = None
+    empresa_id: int | None
+    empresa_nome: str | None = None
+    oportunidade_id: int
+    oportunidade_titulo: str
+    objetivo: str | None
+    prazo: date
+    hora_inicio: time | None = None
+    hora_fim: time | None = None
+    fuso: str = "America/Sao_Paulo"
+    participantes_ids: list[int] = []
+    playbook_aplicacao_id: int
+    playbook_versao_id: int
+    oportunidade_carimbo: str
+    etapa_atual: bool
+    aviso: str | None = None
 
 
 class ModeloCriar(BaseModel):

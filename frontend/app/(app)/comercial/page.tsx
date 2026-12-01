@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChartLine } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,7 +8,8 @@ import { useState } from "react";
 
 import { DrawerEmpresa } from "@/components/cadastros";
 import { AtividadeForm } from "@/components/comercial/atividade-form";
-import { CHAVE, hora, useInvalidarComercial } from "@/components/comercial/dados";
+import { CHAVE, hora } from "@/components/comercial/dados";
+import { useConcluirAtividade } from "@/components/playbooks/concluir-atividade";
 import { NovoFunilDrawer } from "@/components/comercial/funil-drawers";
 import { OportunidadeDrawer } from "@/components/comercial/oportunidade-drawer";
 import { OportunidadeForm } from "@/components/comercial/oportunidade-form";
@@ -22,7 +23,6 @@ import { Insight } from "@/components/flic/insight";
 import { KpiCard, Metricas } from "@/components/flic/kpi-card";
 import { PageHeader } from "@/components/flic/page-header";
 import { Painel } from "@/components/flic/painel";
-import { notificar } from "@/components/flic/toast";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
@@ -78,7 +78,6 @@ function colunasForecast(abrir: (id: number) => void): Coluna<ForecastMes>[] {
 export default function ComercialHojePage() {
   const router = useRouter();
   const { pode, usuario } = useAuth();
-  const invalidar = useInvalidarComercial();
   const [novaOp, setNovaOp] = useState(false);
   const [novaAtividade, setNovaAtividade] = useState(false);
   const [novoFunil, setNovoFunil] = useState(false);
@@ -91,13 +90,8 @@ export default function ComercialHojePage() {
 
   const { data: h, isPending } = useQuery({ queryKey: [CHAVE, "hoje"], queryFn: () => api.get<Hoje>("/comercial/hoje") });
 
-  const concluir = useMutation({
-    mutationFn: (a: Atividade) => api.post<Atividade>(`/comercial/atividades/${a.id}/concluir`, {}),
-    onSuccess: (a) => {
-      invalidar();
-      notificar(`Concluída: ${a.assunto}`);
-    },
-  });
+  // concluir com consulta ao playbook pendente abre o roteiro (T07)
+  const concluir = useConcluirAtividade();
 
   function entenderEAgir() {
     const acao = h?.leitura.acoes_sugeridas[0];
@@ -217,7 +211,7 @@ export default function ComercialHojePage() {
                 Revisar
               </Button>
               {podeAtividade && (
-                <Button variant="outline" size="sm" onClick={() => concluir.mutate(a)} disabled={concluir.isPending}>
+                <Button variant="outline" size="sm" onClick={() => concluir.concluir(a)} disabled={concluir.pendente}>
                   Concluir
                 </Button>
               )}
@@ -265,6 +259,7 @@ export default function ComercialHojePage() {
       <NovoFunilDrawer aberto={novoFunil} onFechar={() => setNovoFunil(false)} aoCriar={() => router.push("/comercial/oportunidades")} />
       <DrawerEmpresa aberto={novaEmpresa} onFechar={() => setNovaEmpresa(false)} empresaId={null} onSalva={() => setNovaEmpresa(false)} />
       <OportunidadeDrawer id={aberta} onFechar={() => setAberta(null)} />
+      {concluir.painel}
     </>
   );
 }

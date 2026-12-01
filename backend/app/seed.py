@@ -240,6 +240,50 @@ def demo(db: Session, hoje: date) -> bool:
     return True
 
 
+PLAYBOOK_DEMO = "Discovery consultivo"
+
+
+def playbooks_demo(db: Session) -> bool:
+    """Playbook "Discovery consultivo" (spec Workflows/Playbooks, seção 13) no funil de demonstração, etapa Discovery,
+    versão 1. Idempotente: só cria se o funil existe e o playbook ainda não (False se nada foi criado)."""
+    from app.modules.comercial.models import Etapa, Funil, Playbook, PlaybookVersao
+
+    funil = db.scalar(select(Funil).where(Funil.nome == FUNIL_DEMO))
+    if funil is None or db.scalar(select(Playbook.id).where(Playbook.nome == PLAYBOOK_DEMO)):
+        return False
+    etapa = db.scalar(select(Etapa).where(Etapa.funil_id == funil.id, Etapa.nome == "Discovery"))
+    if etapa is None:
+        return False
+    if db.scalar(select(Playbook.id).where(Playbook.ativo.is_(True), Playbook.funil_id == funil.id,
+                                           Playbook.etapa_id == etapa.id)):
+        return False  # já há um roteiro ativo nesta etapa (um só por funil + etapa)
+    resp = db.scalar(select(Usuario).where(Usuario.login == "francine"))
+    perguntas = [{"id": f"p{i}", "texto": t} for i, t in enumerate([
+        "Qual problema precisa resolver?", "Como a equipe trabalha hoje?", "Qual o impacto no negócio?",
+        "Quem participa da decisão?"], 1)]
+    criterios = [{"id": f"c{i}", "texto": t} for i, t in enumerate([
+        "Necessidade e impacto registrados", "Decisor e processo de compra identificados",
+        "Próximo passo combinado com o cliente"], 1)]
+    objecoes = ("Se o cliente disser que precisa pensar, confirme qual informação falta para decidir.\n"
+                "Se faltar orçamento, investigue prioridade e processo de aprovação.")
+    proxima = "Agendar validação do diagnóstico com o decisor"
+    objetivo = "Entender o problema, o impacto e o processo de decisão antes de preparar a proposta."
+    p = Playbook(nome=PLAYBOOK_DEMO, funil_id=funil.id, etapa_id=etapa.id, objetivo=objetivo,
+                 perguntas_discovery="\n".join(i["texto"] for i in perguntas),
+                 criterios_avanco="\n".join(i["texto"] for i in criterios), objecoes=objecoes,
+                 proxima_acao_padrao=proxima, responsavel_id=resp.id if resp else None, ativo=True, versao=1)
+    db.add(p)
+    db.flush()
+    v = PlaybookVersao(playbook_id=p.id, versao=1, nome=p.nome, funil_id=funil.id, etapa_id=etapa.id,
+                       objetivo=objetivo, perguntas=perguntas, criterios=criterios, objecoes=objecoes,
+                       proxima_acao=proxima, responsavel_id=p.responsavel_id, autor_id=p.responsavel_id)
+    db.add(v)
+    db.flush()
+    p.versao_atual_id = v.id
+    db.flush()
+    return True
+
+
 _MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
           "novembro", "dezembro"]
 
@@ -248,10 +292,17 @@ def _mes_extenso(d: date) -> str:
     return _MESES[d.month - 1]
 
 
-def semear(db: Session, hoje: date | None = None) -> bool:
+def semear(db: Session, hoje: date | None = None, *, fluxos: bool = False) -> bool:
+    """Dados do protótipo. `fluxos=True` (comando `python -m app.seed`) também cria os fluxos de trabalho de exemplo
+    (eles geram tarefas sozinhos; os testes semeiam sem eles e criam os fluxos de que precisam)."""
     base(db)
     usuarios(db)
     criado = demo(db, hoje or hoje_de_negocio())
+    playbooks_demo(db)  # roteiro "Discovery consultivo" (também em bancos já semeados antes da 0011)
+    if fluxos:
+        from app.modules.orquestracao.fluxos_seed import semear_fluxos
+
+        semear_fluxos(db)  # fluxos de exemplo (precisa do playbook acima); idempotente pelo nome
     from app.modules.nucleo.servico import garantir_listas_padrao
 
     garantir_listas_padrao(db)  # segmentos, portes e motivos de perda (Governança de ajustes), se vazias
@@ -282,7 +333,7 @@ def popular_organizacao(slug: str, *, forcar: bool = False, hoje: date | None = 
     if org is None:
         raise SeedRecusado(f"Organização {slug} não existe ou está inativa. Confira com `python -m app.controle.cli listar`.")
     with tenancy.usando(org), SessionLocal() as db:
-        return semear(db, hoje)
+        return semear(db, hoje, fluxos=True)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -313,7 +364,7 @@ def main(argv: list[str] | None = None) -> None:
     from app.core.db import SessionLocal
 
     with SessionLocal() as db:
-        criado = semear(db)
+        criado = semear(db, fluxos=True)
     print("Organização de demonstração " + ("criada." if criado else "já existia (nada duplicado)."))
     print("Logins: francine (Gestor), marina e lucas (Comercial), fin (Financeiro). Senha de demonstração no CLAUDE.md.")
 

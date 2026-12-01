@@ -170,6 +170,8 @@ adicionar_regras([
 router = APIRouter(prefix="/nucleo", tags=["núcleo"])
 
 Situacao = Literal["ativos", "inativos", "todos"]
+# tela de origem do cadastro (para os fluxos de trabalho); sem ela, deduz pelo papel da empresa
+OrigemModulo = Literal["comercial", "financeiro"] | None
 CATEGORIA_ANEXOS = "empresas_anexos"
 ZERO = Decimal("0.00")
 
@@ -355,7 +357,7 @@ def listar_empresas(ctx: Ctx, q: str | None = None, papel: Papel | None = None,
 
 
 @router.post("/empresas", response_model=EmpresaDetalhe, status_code=201)
-def criar_empresa(dados: EmpresaCriar, ctx: Ctx):
+def criar_empresa(dados: EmpresaCriar, ctx: Ctx, origem: OrigemModulo = None):
     valores = _validar_empresa(ctx, None, dados.model_dump(exclude_unset=True))
     papeis = valores.pop("papeis", None) or ["prospect"]
     valores.setdefault("responsavel_id", ctx.usuario.id)
@@ -364,6 +366,7 @@ def criar_empresa(dados: EmpresaCriar, ctx: Ctx):
     ctx.db.add(e)
     ctx.db.flush()
     ctx.auditar("empresa.criar", "empresa", e.id, descricao=e.nome, depois=audit.snapshot(e))
+    servico.cadastro_salvo(ctx.db, e, origem_modulo=origem, usuario_id=ctx.usuario.id)
     _commit(ctx, "Já existe empresa com este nome")
     return _empresa_completa(ctx, e, EmpresaDetalhe)
 
@@ -375,7 +378,7 @@ def ver_empresa(empresa_id: int, ctx: Ctx):
 
 
 @router.patch("/empresas/{empresa_id}", response_model=EmpresaDetalhe)
-def atualizar_empresa(empresa_id: int, dados: EmpresaAtualizar, ctx: Ctx):
+def atualizar_empresa(empresa_id: int, dados: EmpresaAtualizar, ctx: Ctx, origem: OrigemModulo = None):
     e = _ou_404(ctx.db.get(Empresa, empresa_id), "Empresa")
     valores = _validar_empresa(ctx, e, dados.model_dump(exclude_unset=True))
     papeis = valores.pop("papeis", None)
@@ -391,6 +394,8 @@ def atualizar_empresa(empresa_id: int, dados: EmpresaAtualizar, ctx: Ctx):
         ctx.auditar("empresa.alterar", "empresa", e.id, descricao=descricao, antes=a, depois=d)
     if any(k in d for k in CAMPOS_ENDERECO):
         _propagar_endereco(ctx, e)
+    if a or d:
+        servico.cadastro_salvo(ctx.db, e, origem_modulo=origem, usuario_id=ctx.usuario.id)
     _commit(ctx, "Já existe empresa com este nome")
     return _empresa_completa(ctx, e, EmpresaDetalhe)
 
@@ -738,6 +743,7 @@ def criar_fornecedor(dados: FornecedorCriar, ctx: Ctx):
         ctx.db.flush()
         ctx.auditar("empresa.criar", "empresa", e.id, descricao=f"{e.nome} (fornecedor)", depois=audit.snapshot(e))
     _garantir_contato(ctx, e, contato, dados.email, dados.telefone)
+    servico.cadastro_salvo(ctx.db, e, origem_modulo="financeiro", usuario_id=ctx.usuario.id)
     _commit(ctx, "Já existe empresa com este nome")
     return _fornecedor_saida(ctx, e)
 
@@ -761,6 +767,7 @@ def atualizar_fornecedor(fornecedor_id: int, dados: FornecedorAtualizar, ctx: Ct
     if any(k in d for k in CAMPOS_ENDERECO):
         _propagar_endereco(ctx, e)
     _garantir_contato(ctx, e, contato, dados.email, dados.telefone)
+    servico.cadastro_salvo(ctx.db, e, origem_modulo="financeiro", usuario_id=ctx.usuario.id)
     _commit(ctx, "Já existe empresa com este nome")
     return _fornecedor_saida(ctx, e)
 

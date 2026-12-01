@@ -38,6 +38,7 @@ from app.domain.funil import (
 )
 from app.modules.comercial import regras
 from app.modules.comercial import servico as sv
+from app.modules.comercial import servico_playbook as spb
 from app.modules.comercial.models import (
     Comunicacao,
     Etapa,
@@ -87,6 +88,7 @@ from app.modules.comercial.schemas import (
 from app.modules.financeiro.servico import preparar_recebiveis_do_ganho, recebiveis_da_oportunidade
 from app.modules.nucleo import servico as nucleo
 from app.modules.nucleo.models import CampoCustom, Empresa, OpcaoLista, Pessoa, Produto
+from app.modules.orquestracao import fluxos_servico
 
 router = APIRouter(tags=["comercial · oportunidades"])
 log = logging.getLogger(__name__)
@@ -356,6 +358,11 @@ def criar(dados: OportunidadeCriar, ctx: Ctx):
     if op.proxima_acao:
         sv.registrar_evento(db, op.id, "proxima_acao", _texto_proxima(op), ctx.usuario.id)
     ctx.auditar("oportunidade.criar", "oportunidade", op.id, descricao=op.titulo, depois=audit.snapshot(op))
+    # workflows: lead recebido (distribuição) e entrada na primeira etapa (tarefa/playbook)
+    fluxos_servico.disparar(db, evento="lead_recebido", modulo="comercial", objeto_tipo="oportunidade",
+                            objeto_id=op.id, ocorrencia=f"lead-op{op.id}", dados={"origem": op.origem},
+                            usuario_id=ctx.usuario.id)
+    _entrou_na_etapa(ctx, op)
     db.commit()
     return sv.serializar_oportunidades(db, [op])[0]
 
@@ -363,6 +370,16 @@ def criar(dados: OportunidadeCriar, ctx: Ctx):
 def _texto_proxima(op: Oportunidade) -> str:
     prazo = f" até {op.proxima_acao_prazo.strftime('%d/%m/%Y')}" if op.proxima_acao_prazo else ""
     return f"Próxima ação: {op.proxima_acao}{prazo}" if op.proxima_acao else "Próxima ação removida"
+
+
+def _entrou_na_etapa(ctx: Ctx, op: Oportunidade) -> None:
+    """Nova ENTRADA na etapa atual (novo contexto de playbook/workflow) + evento `etapa_entrada` para os fluxos."""
+    ctx.db.flush()
+    entrada = spb.registrar_entrada_etapa(ctx.db, op, usuario_id=ctx.usuario.id)
+    fluxos_servico.disparar(ctx.db, evento="etapa_entrada", modulo="comercial", objeto_tipo="oportunidade",
+                            objeto_id=op.id, ocorrencia=entrada.ocorrencia,
+                            dados={"funil_id": op.funil_id, "etapa_id": op.etapa_id, "entrada_id": entrada.id},
+                            usuario_id=ctx.usuario.id)
 
 
 def _mover(ctx: Ctx, op: Oportunidade, etapa_id: int) -> bool:
@@ -378,6 +395,7 @@ def _mover(ctx: Ctx, op: Oportunidade, etapa_id: int) -> bool:
     op.etapa_id = etapa.id
     op.entrou_etapa_em = sv.hoje()
     sv.registrar_evento(ctx.db, op.id, "etapa", f"Movida de {de} para {etapa.nome}", ctx.usuario.id)
+    _entrou_na_etapa(ctx, op)
     return True
 
 
@@ -535,6 +553,7 @@ def reabrir(op_id: int, ctx: Ctx):
         op.etapa_id = sv.primeira_etapa(ctx.db, op.funil_id).id
     sv.registrar_evento(ctx.db, op.id, "reaberta", f"Reaberta (motivo da perda anterior: {op.motivo_perda})",
                         ctx.usuario.id)
+    _entrou_na_etapa(ctx, op)  # reabrir = nova entrada legítima na etapa
     a, d = audit.diff(antes, audit.snapshot(op))
     ctx.auditar("oportunidade.reabrir", "oportunidade", op.id, descricao=op.titulo, antes=a, depois=d)
     ctx.db.commit()
