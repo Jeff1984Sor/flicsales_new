@@ -66,8 +66,8 @@ export function GanhoDrawer({ oportunidade: o, aberto, onFechar }: { oportunidad
           <CampoDrawer rotulo="Empresa" obrigatorio>
             <CampoEmpresa empresas={opcoes?.empresas} defaultValue={o.empresa_nome} required />
           </CampoDrawer>
-          <CampoDrawer rotulo="Valor único acordado (R$)" obrigatorio>
-            <Input name="valor" type="number" min="0.01" step="0.01" required defaultValue={Number(o.valor_unico) || ""} />
+          <CampoDrawer rotulo="Valor do contrato acordado (R$)" obrigatorio>
+            <Input name="valor" type="number" min="0.01" step="0.01" required defaultValue={Number(o.valor_contrato) || ""} />
           </CampoDrawer>
           <CampoDrawer rotulo="Condição comercial">
             <NativeSelect name="condicao" defaultValue="Parcela única">

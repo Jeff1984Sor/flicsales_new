@@ -1,6 +1,12 @@
-import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
-/** "Gestão comercial" saiu do menu: a rota antiga leva às Oportunidades (modelos de proposta ficam em Propostas). */
+import { TelaGestaoComercial } from "@/components/gestao-comercial/tela-gestao";
+
+/** Gestão comercial (visão do gestor). Os filtros ficam na URL: `?mes=&responsavel_id=&funil_id=`. */
 export default function GestaoComercialPage() {
-  redirect("/comercial/oportunidades");
+  return (
+    <Suspense>
+      <TelaGestaoComercial />
+    </Suspense>
+  );
 }

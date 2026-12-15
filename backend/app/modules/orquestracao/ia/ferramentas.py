@@ -86,7 +86,8 @@ def _oportunidades(ctx, foco: Foco | None, c: Coleta) -> None:
         q = q.where(Oportunidade.id == foco.oportunidade_id)
     elif foco and foco.empresa_id:
         q = q.where(Oportunidade.empresa_id == foco.empresa_id)
-    q = q.order_by((Oportunidade.resultado != "aberta"), Oportunidade.valor_unico.desc(), Oportunidade.id)
+    contrato = func.coalesce(func.nullif(Oportunidade.valor_contrato, 0), Oportunidade.valor_unico)
+    q = q.order_by((Oportunidade.resultado != "aberta"), contrato.desc(), Oportunidade.id)
     opps = list(ctx.db.scalars(q.limit(LIMITE_ITENS)))
     etapas = {e.id: e for e in ctx.db.scalars(select(Etapa).where(Etapa.id.in_({o.etapa_id for o in opps if o.etapa_id})))}
     emp = _empresas(ctx, {o.empresa_id for o in opps})
@@ -99,7 +100,7 @@ def _oportunidades(ctx, foco: Foco | None, c: Coleta) -> None:
         itens.append({
             "fonte": f"Comercial › Oportunidades › #{o.id}", "id": o.id, "titulo": o.titulo,
             "empresa": emp.get(o.empresa_id), "etapa": etapa.nome if etapa else None, "resultado": o.resultado,
-            "valor_unico": formatar_brl(o.valor_unico), "mrr": formatar_brl(o.valor_recorrente_mensal),
+            "valor_contrato": formatar_brl(sv_comercial.valor_contrato_de(o)), "mrr": formatar_brl(o.valor_recorrente_mensal),
             "probabilidade_etapa": etapa.probabilidade if etapa else None,
             "dias_na_etapa": dias_na_etapa(o.entrou_etapa_em, c.hoje) if o.entrou_etapa_em else None,
             "limite_dias_etapa": etapa.limite_dias if etapa else None,
@@ -108,7 +109,7 @@ def _oportunidades(ctx, foco: Foco | None, c: Coleta) -> None:
             "campos_personalizados": o.campos_custom or {}, "motivo_perda": o.motivo_perda,
         })
         c.oportunidades.append(lei.OportunidadeResumo(
-            o.id, o.titulo, emp.get(o.empresa_id), etapa.nome if etapa else None, o.valor_unico, o.proxima_acao,
+            o.id, o.titulo, emp.get(o.empresa_id), etapa.nome if etapa else None, sv_comercial.valor_contrato_de(o), o.proxima_acao,
             o.entrou_etapa_em, etapa.limite_dias if etapa else None, o.resultado,
             atividade_pendente=pendentes.get(o.id, 0) > 0))
     c.dados["oportunidades"] = itens

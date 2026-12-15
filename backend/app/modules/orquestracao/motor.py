@@ -82,12 +82,14 @@ def fotografar(db: Session, hoje: date, areas: set[str] | None = None) -> dom.Es
         for oid, d in db.execute(select(Comunicacao.oportunidade_id, func.max(Comunicacao.data))
                                  .group_by(Comunicacao.oportunidade_id)):
             marcar(oid, _data(d))
+        from app.modules.comercial import servico as sv_comercial
+
         for o in db.scalars(select(Oportunidade)):
             marcar(o.id, _data(o.criado_em))
             et = etapas.get(o.etapa_id)
             e.oportunidades.append(dom.OportunidadeFoto(
                 o.id, o.titulo, o.funil_id, o.etapa_id, et.nome if et else None, o.resultado, o.responsavel_id,
-                o.valor_unico, o.empresa_id, empresas.get(o.empresa_id), contatos.get(o.contato_id),
+                sv_comercial.valor_contrato_de(o), o.empresa_id, empresas.get(o.empresa_id), contatos.get(o.contato_id),
                 o.previsao_fechamento, o.proxima_acao, o.campos_custom or {}, interacao.get(o.id)))
         e.eventos = [dom.EventoFoto(x.id, x.oportunidade_id, x.tipo, x.quando)
                      for x in db.scalars(select(OportunidadeEvento).where(OportunidadeEvento.quando >= desde))]

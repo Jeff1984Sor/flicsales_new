@@ -223,3 +223,14 @@ def test_lista_branca_sem_email_financeiro_e_produto_com_recorrencia():
     assert {"frequencia", "intervalo", "dias_semana"} <= produto.keys()
     assert not {"desconto_tipo", "desconto_valor"} & produto.keys()  # a IA não sugere desconto
     assert enr.OBJETO_CUSTOM["produto"] == "produto"
+
+
+def test_proxima_acao_fora_dos_campos_padroes_e_das_variaveis():
+    """Pedido do Jefferson (12/2026): some da lista Campos padrões e das variáveis dos modelos de e-mail."""
+    from app.domain import variaveis_modelo as vm
+
+    campos = {c.campo for c in cp.CATALOGO["oportunidade"]}
+    chaves = {v["chave"] for g in vm.catalogo([])["grupos"] for s in g["secoes"] for v in s["variaveis"]}
+    assert not campos & {"proxima_acao", "proxima_acao_prazo"}
+    assert not chaves & {"oportunidade.proxima_acao", "oportunidade.proxima_acao_prazo"}
+    assert "oportunidade.previsao_fechamento" in chaves

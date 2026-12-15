@@ -37,7 +37,7 @@ GERAL = (
 # campos da oportunidade que não estão no catálogo de Campos de dados, mas existem no formulário (parte 4)
 EXTRAS = {
     "oportunidade": (("etapa", "Etapa"), ("responsavel", "Responsável"), ("interesse", "Interesse"),
-                     ("valor_unico", "Valor único"), ("valor_recorrente", "Valor recorrente"),
+                     ("valor_recorrente", "Valor recorrente"),
                      ("frequencia", "Frequência"), ("valor_contrato", "Valor do contrato"),
                      ("vigencia_meses", "Vigência (meses)")),
     "produto": (("quantidade", "Quantidade (condições comerciais)"),

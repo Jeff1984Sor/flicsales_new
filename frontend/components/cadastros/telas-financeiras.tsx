@@ -16,6 +16,7 @@ import { FolderTree, Landmark, LayoutGrid, Truck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
@@ -481,6 +482,7 @@ export function DrawerCategoria({ aberto, onFechar, id }: { aberto: boolean; onF
       rodape={pronto && podeEditar ? <RodapeFormulario formId={formId} rotulo="Salvar registro" salvando={salvar.isPending} onCancelar={onFechar} /> : undefined}
     >
       {pronto && <FormularioCategoria key={`${id}-${r?.id}`} r={r} formId={formId} desabilitado={!podeEditar} onEnviar={enviar} />}
+      {pronto && <Anexos objeto="categoria" id={id} className="mt-6" />}
     </Drawer>
   );
 }
@@ -608,6 +610,7 @@ export function DrawerCentroCusto({ aberto, onFechar, id }: { aberto: boolean; o
       rodape={pronto && podeEditar ? <RodapeFormulario formId={formId} rotulo="Salvar registro" salvando={salvar.isPending} onCancelar={onFechar} /> : undefined}
     >
       {pronto && <FormularioCentro key={`${id}-${r?.id}`} r={r} formId={formId} desabilitado={!podeEditar} onEnviar={enviar} />}
+      {pronto && <Anexos objeto="centro-custo" id={id} className="mt-6" />}
     </Drawer>
   );
 }
@@ -723,6 +726,7 @@ export function DrawerConta({ aberto, onFechar, id }: { aberto: boolean; onFecha
       rodape={pronto && podeEditar ? <RodapeFormulario formId={formId} rotulo="Salvar registro" salvando={salvar.isPending} onCancelar={onFechar} /> : undefined}
     >
       {pronto && <FormularioConta key={`${id}-${r?.id}`} r={r} formId={formId} desabilitado={!podeEditar} onEnviar={enviar} />}
+      {pronto && <Anexos objeto="conta" id={id} className="mt-6" />}
     </Drawer>
   );
 }

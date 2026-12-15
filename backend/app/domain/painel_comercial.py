@@ -22,8 +22,8 @@ MESES = ("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "A
 MAX_NOMES = 3
 
 FORMULAS_HOJE = {
-    "pipeline_aberto": "Σ valor único das oportunidades abertas (exclui ganhos e perdas)",
-    "em_negociacao": "Σ valor único das abertas na última etapa do funil",
+    "pipeline_aberto": "Σ valor do contrato das oportunidades abertas (exclui ganhos e perdas)",
+    "em_negociacao": "Σ valor do contrato das abertas na última etapa do funil",
     "atividades_pendentes": "atividades pendentes com prazo hoje ou em atraso",
     "proximas_vendas": "Σ valor do contrato das abertas com previsão de fechamento no mês atual",
     "forecast_realizado": "Σ valor do contrato das oportunidades ganhas no mês",

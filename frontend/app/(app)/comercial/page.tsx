@@ -163,7 +163,7 @@ export default function ComercialHojePage() {
           carregando={isPending}
           valor={<Dinheiro valor={h?.pipeline_aberto} />}
           detalhe={`${numero(h?.oportunidades_ativas)} oportunidades ativas`}
-          formula={h?.formulas?.pipeline_aberto ?? "Σ valor único das oportunidades abertas"}
+          formula={h?.formulas?.pipeline_aberto ?? "Σ valor do contrato das oportunidades abertas"}
         />
         <KpiCard
           rotulo="Em negociação"
@@ -177,7 +177,7 @@ export default function ComercialHojePage() {
               </Link>
             </>
           }
-          formula={`Σ valor único das abertas na última etapa do funil${h?.em_negociacao_etapa ? ` (${h.em_negociacao_etapa})` : ""}`}
+          formula={`Σ valor do contrato das abertas na última etapa do funil${h?.em_negociacao_etapa ? ` (${h.em_negociacao_etapa})` : ""}`}
         />
         <KpiCard
           rotulo="Atividades pendentes"

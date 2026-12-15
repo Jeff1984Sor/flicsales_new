@@ -244,7 +244,7 @@ function ListaOps({ titulo, ops }: { titulo: string; ops: Oportunidade[] }) {
                 {o.empresa_nome ? ` · ${o.empresa_nome}` : ""}
                 {o.etapa_nome && o.resultado === "aberta" ? ` · ${o.etapa_nome}` : ""}
               </span>
-              <Dinheiro valor={o.valor_unico} />
+              <Dinheiro valor={o.valor_contrato ?? "0"} />
             </li>
           ))}
         </ul>

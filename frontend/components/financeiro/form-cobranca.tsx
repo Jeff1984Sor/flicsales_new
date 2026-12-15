@@ -9,6 +9,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { Drawer } from "@/components/flic/drawer";
 import { notificar } from "@/components/flic/toast";
 import { Button } from "@/components/ui/button";
@@ -66,6 +67,7 @@ export function FormCobranca({
         </div>
       )}
       <Corpo key={cobranca?.id ?? "nova"} cobranca={cobranca ?? null} tituloId={tituloId ?? null} onFechar={onFechar} />
+      <Anexos objeto="cobranca" id={cobranca?.id} className="mt-6" />
     </Drawer>
   );
 }

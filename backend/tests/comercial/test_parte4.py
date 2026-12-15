@@ -121,7 +121,7 @@ def test_criar_com_novos_campos_e_interesse(client, marina, demo):
     o = r.json()
     assert (o["valor_recorrente"], o["frequencia"], o["valor_recorrente_mensal"], o["vigencia_meses"]) == (
         "12000.00", "anual", "1000.00", 24)
-    assert o["valor_contrato"] == "29000.00" and not o["tem_itens"]  # 5000 + 1000 × 24
+    assert o["valor_contrato"] == "24000.00" and not o["tem_itens"]  # soma da recorrência: 1000 × 24
     assert o["interesse"] == "alto" and o["interesse_rotulo"] == "Alto"
     # valor do contrato digitado prevalece
     r = client.patch(f"{API}/oportunidades/{o['id']}", headers=marina, json={"valor_contrato": "30000"})

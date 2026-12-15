@@ -79,8 +79,6 @@ CATALOGO: dict[str, tuple[CampoPadrao, ...]] = {
         CampoPadrao("empresa_id", "Empresa", "Vínculo", alternativos=("empresa_nome",)),
         CampoPadrao("contato_id", "Contato", "Vínculo"),
         CampoPadrao("previsao_fechamento", "Previsão de fechamento", "Data"),
-        CampoPadrao("proxima_acao", "Próxima ação", "Texto"),
-        CampoPadrao("proxima_acao_prazo", "Prazo da próxima ação", "Data"),
         CampoPadrao("origem", "Origem", "Texto"),
         CampoPadrao("necessidade", "Necessidade", "Texto longo"),
         CampoPadrao("decisor", "Decisor", "Texto"),

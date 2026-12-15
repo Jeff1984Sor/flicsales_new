@@ -19,6 +19,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Braces, Copy, Loader2, Mail } from "lucide-react";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { CampoDrawer, Drawer } from "@/components/flic/drawer";
@@ -230,6 +231,7 @@ export function TelaModelos({
             onVariaveis={() => setVariaveis(true)}
           />
         )}
+        {form.aberto && <Anexos objeto="modelo" id={form.m?.id} className="mt-6" />}
       </Drawer>
       <Drawer aberto={!!previa} onFechar={() => setPrevia(null)} titulo={previa ? `Prévia · ${previa.nome}` : undefined}>
         {previa && <Previa key={previa.id} m={previa} />}

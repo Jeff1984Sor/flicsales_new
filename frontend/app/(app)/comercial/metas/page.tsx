@@ -5,6 +5,7 @@ import { ChartLine, Loader2, Target } from "lucide-react";
 import { useState } from "react";
 
 import { lerForm, numeroOuNulo, pct, useEquipesOpcoes, useInvalidarComercial, useOpcoes, useUsuarios } from "@/components/comercial/dados";
+import { Anexos } from "@/components/flic/anexos";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
@@ -157,9 +158,9 @@ export default function MetasPage() {
 
       <Painel titulo="Forecast comercial">
         <Metricas>
-          <KpiCard rotulo="Pipeline único aberto" valor={<Dinheiro valor={fc?.pipeline_aberto} />} detalhe="Exclui ganhos e perdas" formula={fc?.formulas.pipeline_aberto} carregando={carregandoFc} />
+          <KpiCard rotulo="Pipeline aberto" valor={<Dinheiro valor={fc?.pipeline_aberto} />} detalhe="Exclui ganhos e perdas" formula={fc?.formulas.pipeline_aberto} carregando={carregandoFc} />
           <KpiCard rotulo="Valor ponderado" valor={<Dinheiro valor={fc?.ponderado} />} detalhe="Valor × probabilidade da etapa" formula={fc?.formulas.ponderado} carregando={carregandoFc} />
-          <KpiCard rotulo="MRR potencial" valor={<Dinheiro valor={fc?.mrr_potencial} />} detalhe="Separado do valor único" formula={fc?.formulas.mrr_potencial} carregando={carregandoFc} />
+          <KpiCard rotulo="MRR potencial" valor={<Dinheiro valor={fc?.mrr_potencial} />} detalhe="Já incluído no valor do contrato" formula={fc?.formulas.mrr_potencial} carregando={carregandoFc} />
           <KpiCard rotulo="Sem previsão" valor={fc?.sem_previsao ?? 0} detalhe="Datas de fechamento ausentes" formula={fc?.formulas.sem_previsao} carregando={carregandoFc} tom={fc && fc.sem_previsao > 0 ? "atencao" : "padrao"} />
         </Metricas>
         <DataTable
@@ -256,6 +257,7 @@ function ComposicaoDrawer({ meta, onFechar }: { meta: Meta | null; onFechar: () 
               ))}
             </ul>
           )}
+          <Anexos objeto="meta" id={meta?.id} className="mt-6" />
           {meta && <p className="mt-5 text-xs text-muted">Fórmula: {meta.formula}</p>}
         </>
       )}
@@ -267,6 +269,7 @@ function MetaForm({ aberto, meta, onFechar }: { aberto: boolean; meta: Meta | nu
   return (
     <Drawer aberto={aberto} onFechar={onFechar} titulo={meta ? "Editar · Metas e forecast" : "Novo registro · Metas e forecast"}>
       {aberto && <MetaCorpo key={meta?.id ?? "nova"} meta={meta} onFechar={onFechar} />}
+      <Anexos objeto="meta" id={meta?.id} className="mt-6" />
     </Drawer>
   );
 }

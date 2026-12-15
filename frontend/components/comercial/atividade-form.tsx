@@ -25,6 +25,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { CampoDrawer, Drawer, GradeDrawer, LinhaCampos } from "@/components/flic/drawer";
 import { NativeSelect } from "@/components/flic/form";
 import { notificar } from "@/components/flic/toast";
@@ -64,6 +65,7 @@ export function AtividadeForm({
         <>
           {cabecalho}
           <Corpo key={atividade?.id ?? "nova"} atividade={atividade} inicial={inicial} onFechar={onFechar} aoSalvar={aoSalvar} aviso={aviso} />
+          <Anexos objeto="atividade" id={atividade?.id} className="mt-6" />
         </>
       )}
     </Drawer>

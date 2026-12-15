@@ -91,7 +91,7 @@ def test_novos_valores_manuais():
     v = c.novos_valores(_v(), {"valor_unico": "5000", "valor_recorrente": "1200", "frequencia": "anual"},
                         com_itens=False, criando=True)
     assert (v.valor_recorrente, v.frequencia, v.valor_recorrente_mensal, v.valor_contrato) == (
-        D("1200.00"), "anual", D("100.00"), D("6200.00"))
+        D("1200.00"), "anual", D("100.00"), D("1200.00"))  # contrato = soma da recorrência (não soma o valor único)
     # legado: só valor_recorrente_mensal → frequência mensal
     v = c.novos_valores(_v(), {"valor_recorrente_mensal": "900"}, com_itens=False)
     assert (v.valor_recorrente, v.frequencia, v.valor_recorrente_mensal) == (D("900.00"), "mensal", D("900.00"))
@@ -117,9 +117,20 @@ def test_novos_valores_com_itens_sao_somente_leitura():
     assert c.novos_valores(atual, {"vigencia_meses": 24}, com_itens=True).vigencia_meses == 24
 
 
+def test_contrato_nao_dobra_quando_valor_unico_ja_era_o_total():
+    """Oportunidades de antes da parte 4: valor único = total da recorrência, contrato gravado zerado."""
+    antiga = _v(valor_unico=D("216000"), valor_recorrente=D("18000"), frequencia="mensal",
+                valor_recorrente_mensal=D("18000"))
+    ver = lambda v: c.contrato_efetivo(valor_contrato=v.valor_contrato, valor_unico=v.valor_unico,  # noqa: E731
+                                       valor_recorrente_mensal=v.valor_recorrente_mensal, vigencia_meses=v.vigencia_meses)
+    assert ver(antiga) == D("216000.00")
+    assert ver(c.novos_valores(antiga, {"vigencia_meses": 24}, com_itens=False)) == D("432000.00")
+    assert ver(_v(valor_unico=D("5000"))) == D("5000.00")  # sem recorrência, vale o valor digitado
+
+
 def test_contrato_efetivo_e_itens_para_proposta():
     assert c.contrato_efetivo(valor_contrato=D("0"), valor_unico=D("100"), valor_recorrente_mensal=D("10"),
-                              vigencia_meses=12) == D("220.00")
+                              vigencia_meses=12) == D("120.00")
     assert c.contrato_efetivo(valor_contrato=D("50"), valor_unico=D("100"), valor_recorrente_mensal=D("10"),
                               vigencia_meses=12) == D("50.00")
     copia, soma = c.itens_para_proposta([

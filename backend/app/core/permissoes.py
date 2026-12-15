@@ -35,6 +35,8 @@ CATALOGO: list[dict] = [
         {"id": "comercial.atividades", "nome": "Atividades (tarefas, ligações, reuniões)", "acoes": VER_EDITAR},
         {"id": "comercial.comunicacoes", "nome": "Comunicações (conversas vinculadas e análise)", "acoes": VER_EDITAR},
         {"id": "comercial.propostas", "nome": "Propostas", "acoes": VER_EDITAR},
+        {"id": "comercial.gestao", "nome": "Gestão comercial (visão do gestor: meta, previsão, equipe e plano de ação)",
+         "acoes": VER_EDITAR},
         {"id": "comercial.metas", "nome": "Metas e forecast", "acoes": VER_EDITAR},
         {"id": "comercial.desempenho", "nome": "Desempenho e dashboards comerciais", "acoes": VER_EDITAR},
         {"id": "comercial.recursos", "nome": "Playbooks e modelos de comunicação", "acoes": VER_EDITAR},
@@ -79,13 +81,14 @@ def _todas_de(*prefixos: str, acoes: tuple[str, ...] | None = None) -> set[str]:
     return out
 
 
-_COMERCIAL = (
+_GESTOR_COMERCIAL = (
     _todas_de("comercial")
     # a tela Comercial tem Empresas, Pessoas e Produtos (e a empresa pode nascer dentro da oportunidade)
     | _todas_de("nucleo.cadastros")
     | {"nucleo.campos.ver", "financeiro.titulos.ver", "orquestracao.ia.ver", "orquestracao.ia.editar",
        "orquestracao.automacoes.ver", "orquestracao.integracoes.ver", "orquestracao.fluxos.ver"}
 )
+_COMERCIAL = _GESTOR_COMERCIAL - _todas_de("comercial.gestao")  # a visão do gestor é só de quem lidera
 _FINANCEIRO = (
     _todas_de("financeiro") - {"financeiro.aprovacoes.editar"}  # alçada: só o Gestor aprova
     | _todas_de("nucleo.cadastros")  # a tela Financeiro tem Empresas e clientes e Fornecedores
@@ -93,8 +96,8 @@ _FINANCEIRO = (
        "orquestracao.ia.editar", "orquestracao.automacoes.ver", "orquestracao.integracoes.ver",
        "orquestracao.fluxos.ver"}
 )
-_SOMENTE_LEITURA = _todas_de("nucleo.cadastros", "nucleo.campos", "comercial", "financeiro", acoes=("ver",)) | {
-    "orquestracao.ia.ver"}
+_SOMENTE_LEITURA = (_todas_de("nucleo.cadastros", "nucleo.campos", "comercial", "financeiro", acoes=("ver",))
+                    - _todas_de("comercial.gestao")) | {"orquestracao.ia.ver"}
 
 # Perfis criados de saída. "Gestor" é o administrador (não excluível). Os demais o Gestor edita na matriz.
 PERFIS_PADRAO: list[dict] = [
@@ -103,6 +106,10 @@ PERFIS_PADRAO: list[dict] = [
     {"nome": "Comercial", "descricao": "Módulo Comercial completo, cadastros compartilhados e leitura dos recebíveis.",
      "cor": "#0057D9", "administrador": False, "sistema": False, "somente_meus_registros": False,
      "permissoes": sorted(_COMERCIAL)},
+    # Vê e apoia só a equipe que LIDERA (Configurações › Equipes): as três opções de escopo ligadas (core/escopo.py).
+    {"nome": "Gestor comercial", "descricao": "Comercial completo e Gestão comercial, só da equipe que lidera.",
+     "cor": "#0A84FF", "administrador": False, "sistema": False, "somente_meus_registros": True,
+     "ver_atividades_outros": False, "ver_todas_equipes": False, "permissoes": sorted(_GESTOR_COMERCIAL)},
     {"nome": "Financeiro", "descricao": "Módulo Financeiro (sem aprovar pagamentos), cadastros compartilhados e leitura da origem comercial.",
      "cor": "#00A89B", "administrador": False, "sistema": False, "somente_meus_registros": False,
      "permissoes": sorted(_FINANCEIRO)},
@@ -161,6 +168,7 @@ _REGRAS: list[tuple[str, str, str | None]] = [
     ("*", r"/comercial/atividades", "comercial.atividades.*e"),
     ("*", r"/comercial/comunicacoes", "comercial.comunicacoes.*e"),
     ("*", r"/comercial/propostas", "comercial.propostas.*e"),
+    ("*", r"/comercial/gestao", "comercial.gestao.*e"),
     ("*", r"/comercial/(metas|forecast)", "comercial.metas.*e"),
     ("*", r"/comercial/(desempenho|dashboards|indicadores)", "comercial.desempenho.*e"),
     ("*", r"/comercial/(playbooks|modelos)", "comercial.recursos.*e"),

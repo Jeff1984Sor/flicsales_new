@@ -109,12 +109,13 @@ export const MODULOS: Modulo[] = [
           { label: "Hoje", href: "/comercial", icone: Sun, recurso: "comercial.oportunidades", exato: true },
           { label: "Oportunidades", href: "/comercial/oportunidades", icone: Kanban, recurso: "comercial.oportunidades" },
           { label: "Atividades", href: "/comercial/atividades", icone: CalendarCheck, recurso: "comercial.atividades" },
-          { label: "Comunicações", href: "/comercial/comunicacoes", icone: Inbox, recurso: "comercial.comunicacoes" },
+          CHAT_INTERNO,
         ],
       },
       {
         titulo: "Gestão",
         itens: [
+          { label: "Gestão comercial", href: "/comercial/gestao", icone: ChartNoAxesCombined, recurso: "comercial.gestao" },
           { label: "Metas e forecast", href: "/comercial/metas", icone: Target, recurso: "comercial.metas" },
           { label: "Desempenho", href: "/comercial/desempenho", icone: Gauge, recurso: "comercial.desempenho" },
           { label: "Dashboards", href: "/comercial/dashboards", icone: ChartColumn, recurso: "comercial.desempenho" },
@@ -129,7 +130,6 @@ export const MODULOS: Modulo[] = [
           { label: "Modelos de proposta", href: "/comercial/modelos-proposta", icone: FileText, recurso: "comercial.propostas" },
           { label: "Playbooks", href: "/comercial/playbooks", icone: BookOpenCheck, recurso: "comercial.recursos" },
           { label: "Modelos de e-mail", href: "/comercial/modelos", icone: Mail, recurso: "comercial.recursos" },
-          CHAT_INTERNO,
         ],
       },
     ],
@@ -223,6 +223,8 @@ export const MODULOS: Modulo[] = [
  * Configurações do core abrem pelo menu do avatar e pela Administração do Núcleo.
  */
 export const TELAS_EXTRAS: (NavItem & { modulo: ModuloId; grupo: string })[] = [
+  // saiu do menu a pedido; a página segue para os links da IA e da Qualidade de dados
+  { label: "Comunicações", href: "/comercial/comunicacoes", icone: Inbox, recurso: "comercial.comunicacoes", modulo: "comercial", grupo: "Trabalho" },
   { label: "Arquitetura e escopo", href: "/nucleo/arquitetura", icone: Network, modulo: "nucleo", grupo: "Plataforma" },
   { label: "Usuários", href: "/configuracoes/usuarios", icone: Users, recurso: "nucleo.administracao", modulo: "nucleo", grupo: "Configurações" },
   { label: "Equipes", href: "/configuracoes/equipes", icone: UsersRound, recurso: "configuracoes", modulo: "nucleo", grupo: "Configurações" },

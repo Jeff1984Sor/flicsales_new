@@ -9,6 +9,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { Dinheiro } from "@/components/flic/dinheiro";
 import { Drawer } from "@/components/flic/drawer";
 import { Etiqueta } from "@/components/flic/etiqueta";
@@ -203,6 +204,8 @@ function Conteudo({ t }: { t: TituloDetalhe }) {
           </ul>
         </>
       )}
+
+      <Anexos objeto="titulo" id={t.id} className="mt-6" />
 
       <Limite>{LIMITE_BAIXA}</Limite>
       <Button

@@ -11,6 +11,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { FileText, Loader2 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { CampoDrawer, Drawer } from "@/components/flic/drawer";
 import { Etiqueta } from "@/components/flic/etiqueta";
@@ -83,6 +84,7 @@ export function ModelosProposta() {
         titulo={form.m ? "Editar modelo de proposta" : "Novo modelo de proposta"}
       >
         {form.aberto && <FormModelo key={form.m?.id ?? "novo"} m={form.m} editar={editar} onFechar={() => setForm({ aberto: false, m: null })} />}
+        {form.aberto && <Anexos objeto="modelo-proposta" id={form.m?.id} className="mt-6" />}
       </Drawer>
     </>
   );

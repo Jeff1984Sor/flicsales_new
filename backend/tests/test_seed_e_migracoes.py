@@ -35,7 +35,8 @@ def test_seed_cria_os_dados_do_prototipo_e_e_idempotente(db):
     assert contagem == {"Usuario": 4, "Empresa": 9, "Oportunidade": 4, "Titulo": 5, "Atividade": 3, "Comunicacao": 3,
                         "Etapa": 4, "Recorrencia": 1}
     assert db.scalar(select(Identidade.nome_exibicao)) == "FlicSales Demo"
-    assert sorted(db.scalars(select(PerfilAcesso.nome))) == ["Comercial", "Financeiro", "Gestor", "Somente leitura"]
+    assert sorted(db.scalars(select(PerfilAcesso.nome))) == ["Comercial", "Financeiro", "Gestor", "Gestor comercial",
+                                                                   "Somente leitura"]
     perfil = {u.login: u.perfil_acesso.nome for u in db.scalars(select(Usuario))}
     assert perfil == {"francine": "Gestor", "marina": "Comercial", "lucas": "Comercial", "fin": "Financeiro"}
     etapas = [(e.nome, e.probabilidade, e.limite_dias) for e in db.scalars(select(Etapa).order_by(Etapa.ordem))]
@@ -138,7 +139,7 @@ def test_migracao_0001_num_sqlite_limpo_bate_com_os_modelos(tmp_path):
     # 0008: modelo_proposta; 0009: equipe, equipe_usuario, oportunidade_contato, chat_conversa, chat_participante,
     # chat_mensagem; 0010: oportunidade_item, uniao_cadastro, duplicidade_ignorada; 0011: fluxo, fluxo_versao, fluxo_execucao,
     # playbook_versao, playbook_aplicacao, oportunidade_etapa_entrada) + alembic_version
-    assert "TABELAS 59" in r.stdout, r.stdout
+    assert "TABELAS 60" in r.stdout, r.stdout
 
 
 def test_unicos_da_especificacao_existem():

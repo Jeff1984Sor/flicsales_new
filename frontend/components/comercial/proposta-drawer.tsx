@@ -14,6 +14,7 @@ import { useMutation } from "@tanstack/react-query";
 import { FileDown } from "lucide-react";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { Dinheiro } from "@/components/flic/dinheiro";
 import { Drawer } from "@/components/flic/drawer";
 import { EnviarEmailDrawer } from "@/components/flic/enviar-email";
@@ -126,6 +127,7 @@ export function PropostaDrawer({ proposta, onTrocar }: { proposta: Proposta | nu
             </div>
             {rascunho && <p className="mt-3 text-xs text-amber-ink">Em rascunho o PDF sai com a faixa “RASCUNHO — não enviar”.</p>}
             <p className="mt-4 text-xs text-muted">O envio por e-mail ou WhatsApp fica registrado na oportunidade. Assinatura e aceite externo não estão disponíveis.</p>
+            <Anexos objeto="proposta" id={doc.id} className="mt-6" />
           </>
         )}
       </Drawer>

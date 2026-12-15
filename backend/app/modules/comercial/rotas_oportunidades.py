@@ -271,7 +271,7 @@ def listar(ctx: Ctx, funil_id: int | None = None, resultado: str | None = None, 
         termo = f"%{q.strip().lower()}%"
         consulta = consulta.outerjoin(Empresa, Empresa.id == Oportunidade.empresa_id).where(or_(
             func.lower(Oportunidade.titulo).like(termo), func.lower(Empresa.nome).like(termo)))
-    ops = list(ctx.db.scalars(consulta.order_by(Oportunidade.valor_unico.desc(), Oportunidade.id)))
+    ops = sorted(ctx.db.scalars(consulta), key=lambda o: (-sv.valor_contrato_de(o), o.id))
     return sv.serializar_oportunidades(ctx.db, ops)
 
 
@@ -498,7 +498,7 @@ def ganhar(op_id: int, dados: GanharIn, ctx: Ctx):
         db, oportunidade_id=op.id, titulo=op.titulo, empresa_id=empresa.id if empresa else None, valor=valor,
         condicao=dados.condicao, primeiro_vencimento=dados.primeiro_vencimento, responsavel_id=op.responsavel_id)
     op.empresa_id = empresa.id
-    op.valor_unico = valor
+    op.valor_unico = op.valor_contrato = valor  # valor acordado no fechamento
     op.resultado = "ganha"
     op.ganha_em = sv.hoje()
     sv.registrar_evento(db, op.id, "ganha",

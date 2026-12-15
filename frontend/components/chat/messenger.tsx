@@ -2,10 +2,10 @@
 
 /**
  * Messenger flutuante do Chat interno (montado no shell, some na tela `/chat`).
- *  - Botão redondo no rodapé, no lado ESQUERDO da área de conteúdo (logo à direita da lateral escura), com o contador
+ *  - Botão redondo no rodapé, no canto inferior DIREITO da tela, com o contador
  *    de não lidas (GET /comercial/chat/nao-lidas a cada 30 s).
  *  - Clique abre a lista de conversas (atualiza a cada 5 s só enquanto está aberta), "+ Nova conversa" e "Abrir chat".
- *  - Escolher uma conversa abre uma janelinha encaixada no rodapé, à direita do botão: minimizável, até 3 lado a lado
+ *  - Escolher uma conversa abre uma janelinha encaixada no rodapé, à esquerda do botão: minimizável, até 3 lado a lado
  *    (a 4ª fecha a mais antiga). As janelas acompanham a navegação; mensagens atualizam a cada 5 s só com a janela
  *    aberta (minimizada não consulta). No celular aparece só a última janela.
  *  - `abrirNoMessenger(conversa)` abre uma conversa de qualquer tela.
@@ -177,12 +177,12 @@ export function Messenger() {
     <>
       <div
         ref={raiz}
-        className="pointer-events-none fixed bottom-0 left-3 z-[35] flex items-end gap-3 md:left-[248px] no-print"
+        className="pointer-events-none fixed right-3 bottom-0 z-[35] flex flex-row-reverse items-end gap-3 md:right-5 no-print"
         aria-label="Messenger do Chat interno"
       >
         <div className="relative mb-4 shrink-0">
           {listaAberta && (
-            <div className="absolute bottom-[60px] left-0">
+            <div className="absolute right-0 bottom-[60px]">
               <ListaConversas
                 onEscolher={abrir}
                 onNova={() => {

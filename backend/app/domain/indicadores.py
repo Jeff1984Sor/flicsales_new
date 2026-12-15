@@ -17,7 +17,7 @@ FORMULAS = {
     "receita_ganha": "soma do valor único das oportunidades ganhas no período",
     "ticket_medio": "receita ganha ÷ quantidade de vendas ganhas",
     "ciclo_mediano": "mediana de dias entre a criação e o ganho",
-    "forecast_ponderado": "Σ valor único × probabilidade da etapa (oportunidades abertas)",
+    "forecast_ponderado": "Σ valor do contrato × probabilidade da etapa (oportunidades abertas)",
 }
 
 

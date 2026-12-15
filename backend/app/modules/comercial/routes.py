@@ -11,6 +11,7 @@ from app.core.permissoes import adicionar_regras
 from app.modules.comercial import (
     rotas_chat,  # chat interno (contrato parte 3, §6); regras de permissão no próprio arquivo
     rotas_gestao,
+    rotas_gestao_comercial,  # visão do gestor (docs/contrato-gestao-comercial.md)
     rotas_oportunidades,
     rotas_playbooks,  # playbooks versionados, card da etapa e aplicação do roteiro (contrato workflows)
     rotas_proposta_documento,
@@ -33,6 +34,7 @@ router = APIRouter(prefix="/comercial")
 router.include_router(rotas_oportunidades.router)
 router.include_router(rotas_trabalho.router)
 router.include_router(rotas_gestao.router)
+router.include_router(rotas_gestao_comercial.router)
 router.include_router(rotas_playbooks.router)
 router.include_router(rotas_proposta_documento.router)
 router.include_router(rotas_whatsapp.router)

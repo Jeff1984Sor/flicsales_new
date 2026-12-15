@@ -76,6 +76,11 @@ export function OportunidadeForm({
 /** Valor da API ("1200.00") → valor do input numérico ("" quando zero/ausente na criação). */
 const paraInput = (v: string | null | undefined, criando: boolean) => (v == null || (criando && Number(v) === 0) ? "" : String(Number(v)));
 
+/** Σ da recorrência: equivalente mensal (mesmos fatores do servidor, 2 casas) × vigência. */
+const FATOR_MENSAL: Record<string, number> = { diaria: 30, semanal: 52 / 12, mensal: 1, semestral: 1 / 6, anual: 1 / 12 };
+const totalRecorrencia = (valor: string, frequencia: string, meses: number) =>
+  ((Math.round(Number(valor) * (FATOR_MENSAL[frequencia] ?? 1) * 100) * meses) / 100).toFixed(2);
+
 function Corpo({
   oportunidade: o,
   funilId,
@@ -105,6 +110,10 @@ function Corpo({
   // pessoa recém-cadastrada pelo "+ Contato" (até a lista de opções recarregar)
   const [contatoNovo, setContatoNovo] = useState<{ id: number; nome: string } | null>(null);
   const [frequencia, setFrequencia] = useState<string>(o?.frequencia ?? "mensal");
+  const [recorrente, setRecorrente] = useState<string>(String(paraInput(o?.valor_recorrente ?? o?.valor_recorrente_mensal, !o) ?? ""));
+  const vigencia = o?.vigencia_meses ?? 12;
+  const temRecorrencia = Number(recorrente) > 0;
+  const contratoRecorrente = totalRecorrencia(recorrente, frequencia, vigencia);
   const [novaEmpresa, setNovaEmpresa] = useState(false);
   const [novoContato, setNovoContato] = useState(false);
   const ganha = o?.resultado === "ganha";
@@ -153,10 +162,11 @@ function Corpo({
     };
     if (JSON.stringify(campos) !== JSON.stringify(o?.campos_custom ?? {})) corpo.campos_custom = campos;
     if (!valoresTravados) {
-      corpo.valor_unico = nulo(f.valor_unico) ?? "0";
+      // "valor único" saiu da tela: com recorrência o servidor calcula o contrato; sem, o total digitado é o contrato
+      corpo.valor_unico = temRecorrencia ? "0" : (nulo(f.valor_contrato) ?? "0");
       corpo.valor_recorrente = nulo(f.valor_recorrente) ?? "0";
       corpo.frequencia = (nulo(f.frequencia) as Frequencia | null) ?? null;
-      corpo.valor_contrato = nulo(f.valor_contrato);
+      corpo.valor_contrato = temRecorrencia ? contratoRecorrente : corpo.valor_unico;
     }
     if (o && aberta && f.etapa_id) corpo.etapa_id = Number(f.etapa_id);
     salvar.mutate(corpo);
@@ -275,16 +285,11 @@ function Corpo({
                   <Dinheiro valor={o.valor_contrato ?? "0"} />
                 </ValorFixo>
               </CampoDrawer>
-              <CampoDrawer rotulo="Valor único (R$)" dica={dicaCalculado}>
-                <ValorFixo>
-                  <Dinheiro valor={o.valor_unico} />
-                </ValorFixo>
-              </CampoDrawer>
             </>
           ) : (
             <>
               <CampoDrawer rotulo="Valor recorrente (R$)" dica="Por período da frequência.">
-                <Input name="valor_recorrente" type="number" min={0} step="0.01" defaultValue={paraInput(o?.valor_recorrente ?? o?.valor_recorrente_mensal, !o)} />
+                <Input name="valor_recorrente" type="number" min={0} step="0.01" value={recorrente} onChange={(e) => setRecorrente(e.target.value)} />
               </CampoDrawer>
               <CampoDrawer rotulo="Frequência">
                 <NativeSelect name="frequencia" value={frequencia} onChange={(e) => setFrequencia(e.target.value)}>
@@ -295,12 +300,17 @@ function Corpo({
                   ))}
                 </NativeSelect>
               </CampoDrawer>
-              <CampoDrawer rotulo="Valor do contrato (R$)" dica="Com condições comerciais, é calculado sozinho.">
-                <Input name="valor_contrato" type="number" min={0} step="0.01" defaultValue={paraInput(o?.valor_contrato, !o)} />
-              </CampoDrawer>
-              <CampoDrawer rotulo="Valor único (R$)" dica="Usado no fechamento da venda.">
-                <Input name="valor_unico" type="number" min={0} step="0.01" defaultValue={paraInput(o?.valor_unico, !o)} />
-              </CampoDrawer>
+              {temRecorrencia ? (
+                <CampoDrawer rotulo="Valor do contrato (R$)" dica={`Soma da recorrência em ${vigencia} meses. A vigência muda em Produtos e serviços.`}>
+                  <ValorFixo>
+                    <Dinheiro valor={contratoRecorrente} />
+                  </ValorFixo>
+                </CampoDrawer>
+              ) : (
+                <CampoDrawer rotulo="Valor do contrato (R$)" dica="Sem recorrência, informe o total do contrato.">
+                  <Input name="valor_contrato" type="number" min={0} step="0.01" defaultValue={paraInput(o?.valor_contrato, !o)} />
+                </CampoDrawer>
+              )}
             </>
           )}
           <details className="col-span-full rounded-[8px] border border-line p-3" open={!!(o?.necessidade || o?.decisor)}>

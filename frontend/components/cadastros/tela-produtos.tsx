@@ -13,6 +13,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Boxes } from "lucide-react";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
@@ -409,6 +410,7 @@ export function DrawerProduto({ aberto, onFechar, produtoId, onSalvo }: { aberto
           onSalvar={(d) => (produtoId != null && Object.keys(d).length === 0 ? notificar("Nada mudou.") : salvar.mutate(d))}
         />
       )}
+      {pronto && <Anexos objeto="produto" id={produtoId} className="mt-6" />}
     </Drawer>
   );
 }

@@ -133,6 +133,8 @@ export function CondicoesComerciais({
   const recorrente = c?.valor_recorrente ?? o.valor_recorrente ?? o.valor_recorrente_mensal;
   const frequencia = c ? c.frequencia : (o.frequencia ?? null);
   const mensal = c?.valor_recorrente_mensal ?? o.valor_recorrente_mensal;
+  // só os itens avulsos das condições comerciais entram na soma; sem itens, o contrato é a recorrência
+  const avulso = lista.length > 0 && Number(unico) > 0;
   const meses = c?.vigencia_meses ?? o.vigencia_meses ?? 12;
   const contrato = c?.valor_contrato ?? o.valor_contrato ?? "0";
 
@@ -169,10 +171,6 @@ export function CondicoesComerciais({
       <div className="mt-4 grid gap-4 md:grid-cols-[1fr_200px]">
         <div className="rounded-[8px] border border-line bg-subtle p-4 text-sm">
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5">
-            <dt className="text-muted">Valor único</dt>
-            <dd className="text-right">
-              <Dinheiro valor={unico} />
-            </dd>
             <dt className="text-muted">Valor recorrente{frequencia ? ` (${rotuloFrequencia(frequencia).toLowerCase()})` : ""}</dt>
             <dd className="text-right">
               <Dinheiro valor={recorrente} />
@@ -181,6 +179,14 @@ export function CondicoesComerciais({
             <dd className="text-right">
               <Dinheiro valor={mensal} />
             </dd>
+            {avulso && (
+              <>
+                <dt className="text-muted">Itens sem recorrência</dt>
+                <dd className="text-right">
+                  <Dinheiro valor={unico} />
+                </dd>
+              </>
+            )}
             <dt className="font-semibold">Valor do contrato</dt>
             <dd className="text-right font-semibold">
               <Dinheiro valor={contrato} />
@@ -191,9 +197,9 @@ export function CondicoesComerciais({
               c.formula
             ) : (
               <>
-                Valor do contrato = valor único + recorrente mensal × vigência ·{" "}
+                Valor do contrato = recorrente mensal × vigência ·{" "}
                 <span className="num">
-                  {moeda(unico)} + {moeda(mensal)} × {meses}
+                  {moeda(mensal)} × {meses}
                 </span>
               </>
             )}

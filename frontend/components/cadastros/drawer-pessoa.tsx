@@ -20,6 +20,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Star, X } from "lucide-react";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { Drawer } from "@/components/flic/drawer";
 import { Etiqueta } from "@/components/flic/etiqueta";
 import { Field, NativeSelect } from "@/components/flic/form";
@@ -509,6 +510,7 @@ export function DrawerPessoa({
           }}
         />
       )}
+      {pronto && <Anexos objeto="pessoa" id={pessoaId} className="mt-6" />}
     </Drawer>
   );
 }

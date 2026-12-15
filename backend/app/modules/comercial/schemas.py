@@ -104,7 +104,7 @@ class OportunidadeBase(BaseModel):
     # parte 4: sem condições comerciais estes valores são digitados; com itens, vêm calculados (400 se mudar)
     valor_recorrente: Decimal | None = None  # por período da frequência
     frequencia: str | None = Field(default=None, max_length=10)  # diaria|semanal|mensal|semestral|anual
-    valor_contrato: Decimal | None = None  # ausente = valor único + mensal equivalente × vigência
+    valor_contrato: Decimal | None = None  # ausente = mensal equivalente × vigência (ou o valor único, sem recorrência)
     vigencia_meses: int | None = None  # 1–120 (padrão 12)
 
 
@@ -147,7 +147,7 @@ class OportunidadeOut(Schema):
     valor_recorrente: Decimal = Decimal("0")  # parte 4: por período da `frequencia`
     frequencia: str | None = None
     vigencia_meses: int = 12
-    valor_contrato: Decimal = Decimal("0")  # gravado; zerado nas antigas = calculado (valor único + mensal × vigência)
+    valor_contrato: Decimal = Decimal("0")  # gravado; zerado nas antigas = calculado (condicoes.contrato_manual)
     tem_itens: bool = False  # True = valores calculados das condições comerciais (somente leitura no formulário)
     itens_qtd: int = 0  # quantidade de itens nas condições comerciais (> 0 = valores calculados)
     previsao_fechamento: date | None

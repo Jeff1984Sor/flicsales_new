@@ -20,7 +20,7 @@ from tests.conftest import auth, criar_usuario, entrar
 RECURSOS_ESPERADOS = {
     "nucleo.cadastros", "nucleo.campos", "nucleo.administracao", "auditoria", "comercial.oportunidades",
     "comercial.atividades", "comercial.comunicacoes", "comercial.propostas", "comercial.metas", "comercial.desempenho",
-    "comercial.recursos", "financeiro.titulos", "financeiro.baixas", "financeiro.aprovacoes", "financeiro.caixa",
+    "comercial.recursos", "comercial.gestao", "financeiro.titulos", "financeiro.baixas", "financeiro.aprovacoes", "financeiro.caixa",
     "financeiro.cobrancas", "financeiro.recorrencias", "financeiro.cadastros", "orquestracao.ia",
     "orquestracao.automacoes", "orquestracao.fluxos", "orquestracao.integracoes", "configuracoes",
 }
@@ -38,17 +38,19 @@ def test_catalogo_tem_todos_os_recursos_dos_modulos():
 
 
 def test_perfis_padrao():
-    assert [p["nome"] for p in PERFIS_PADRAO] == ["Gestor", "Comercial", "Financeiro", "Somente leitura"]
+    assert [p["nome"] for p in PERFIS_PADRAO] == ["Gestor", "Comercial", "Gestor comercial", "Financeiro", "Somente leitura"]
     gestor = _perfil("Gestor")
     assert gestor["administrador"] and gestor["sistema"]
     for p in PERFIS_PADRAO:
         assert set(p["permissoes"]) <= TODAS, p["nome"]
-        assert p["somente_meus_registros"] is False
+        # só o Gestor comercial nasce com escopo: ele e a equipe que lidera
+        assert p["somente_meus_registros"] is (p["nome"] == "Gestor comercial")
 
 
 def test_comercial_nao_mexe_no_financeiro_nem_na_administracao():
     perms = set(_perfil("Comercial")["permissoes"])
-    assert {f"{r}.editar" for r in RECURSOS_ESPERADOS if r.startswith("comercial.")} <= perms
+    assert {f"{r}.editar" for r in RECURSOS_ESPERADOS if r.startswith("comercial.") and r != "comercial.gestao"} <= perms
+    assert "comercial.gestao.ver" not in perms  # visão do gestor: só quem lidera
     assert {"nucleo.cadastros.editar", "financeiro.titulos.ver", "orquestracao.ia.ver"} <= perms
     for proibida in ("financeiro.titulos.editar", "financeiro.baixas.ver", "financeiro.caixa.ver",
                      "nucleo.administracao.ver", "configuracoes.ver", "auditoria.ver"):

@@ -7,6 +7,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { Dinheiro } from "@/components/flic/dinheiro";
 import { Drawer } from "@/components/flic/drawer";
 import { notificar } from "@/components/flic/toast";
@@ -35,6 +36,7 @@ export function FormRecorrencia({ aberto, onFechar, recorrencia }: { aberto: boo
   return (
     <Drawer aberto={aberto} onFechar={onFechar} rotulo="RECORRÊNCIAS" titulo={recorrencia ? "Editar · Recorrências" : "Novo registro · Recorrências"}>
       <Corpo key={recorrencia?.id ?? "nova"} recorrencia={recorrencia ?? null} onFechar={onFechar} />
+      <Anexos objeto="recorrencia" id={recorrencia?.id} className="mt-6" />
     </Drawer>
   );
 }

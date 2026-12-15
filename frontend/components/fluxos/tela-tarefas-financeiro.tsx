@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
@@ -277,6 +278,7 @@ export function TelaTarefasFinanceiro() {
                 <Textarea value={resultado} onChange={(e) => setResultado(e.target.value)} rows={3} maxLength={1000} />
               </CampoDrawer>
             )}
+            <Anexos objeto="tarefa" id={atual.id} className="mt-6" />
             <p className="mt-5 rounded-[9px] bg-subtle p-3 text-xs text-muted">
               A tarefa organiza o acompanhamento. O saldo e o caixa só mudam com uma baixa gerencial no título.
             </p>

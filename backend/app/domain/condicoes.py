@@ -11,7 +11,8 @@ Resumo gravado na oportunidade (`calcular`):
     valor_recorrente_mensal = equivalente mensal (diária ×30 · semanal ×52÷12 · mensal ×1 · semestral ÷6 · anual ÷12)
     valor_contrato          = valor_unico + valor_recorrente_mensal × vigência (meses)
 
-Sem itens, os valores são digitados (`normalizar_manuais`). O fechamento (ganho → recebíveis) continua usando
+Sem itens, os valores são digitados (`normalizar_manuais`) e o contrato é a soma da recorrência (mensal × vigência);
+sem recorrência, é o valor digitado (`contrato_manual`). "Valor único" não aparece mais na tela: é só a parte avulsa. O fechamento (ganho → recebíveis) continua usando
 `valor_unico` e `valor_recorrente_mensal`. Oportunidade ganha não muda itens nem valores (`validar_edicao`).
 """
 
@@ -36,9 +37,9 @@ TEXTO_FATOR = {"diaria": "× 30", "semanal": "× 52 ÷ 12", "mensal": "× 1", "s
 VIGENCIA_MIN, VIGENCIA_MAX, VIGENCIA_PADRAO = 1, 120, 12
 MAX_DESCRICAO = 200
 
-FORMULA = ("valor único = Σ itens não recorrentes · valor recorrente = Σ itens recorrentes (por período) · "
+FORMULA = ("valor recorrente = Σ itens recorrentes (por período) · "
            "mensal equivalente: diária × 30, semanal × 52 ÷ 12, mensal × 1, semestral ÷ 6, anual ÷ 12 · "
-           "valor do contrato = valor único + mensal equivalente × vigência (meses)")
+           "valor do contrato = mensal equivalente × vigência (meses) + itens sem recorrência")
 
 MSG_GANHA = ("Venda ganha: condições comerciais e valores não mudam por aqui. Ajuste pela revisão financeira dos "
              "recebíveis.")
@@ -115,6 +116,13 @@ def valor_contrato(valor_unico: Decimal, valor_recorrente_mensal: Decimal, vigen
     return arredondar(dinheiro(valor_unico) + dinheiro(valor_recorrente_mensal) * validar_vigencia(vigencia_meses))
 
 
+def contrato_manual(valor_unico: Decimal | None, valor_recorrente_mensal: Decimal | None, vigencia_meses: int) -> Decimal:
+    """Contrato sem condições comerciais: a soma da recorrência (mensal × vigência); sem recorrência, o valor digitado.
+    Não soma os dois: nas oportunidades antigas o valor único já era o total da recorrência (dobraria)."""
+    mensal = dinheiro(valor_recorrente_mensal or ZERO)
+    return arredondar(mensal * vigencia_meses if mensal > 0 else dinheiro(valor_unico or ZERO))
+
+
 def calcular(itens: list[Item], vigencia_meses: int) -> Resumo:
     """Resumo das condições comerciais (ver docstring do módulo). Itens inválidos levantam `RegraViolada`."""
     vig = validar_vigencia(vigencia_meses)
@@ -165,15 +173,11 @@ def validar_valor_contrato(valor) -> Decimal:
 def contrato_efetivo(*, valor_contrato: Decimal | None, valor_unico: Decimal | None,
                      valor_recorrente_mensal: Decimal | None, vigencia_meses: int | None) -> Decimal:
     """Valor do contrato para indicadores: o gravado; zerado (oportunidades anteriores à parte 4) = calculado
-    (valor único + mensal × vigência)."""
+    (`contrato_manual`)."""
     if valor_contrato is not None and dinheiro(valor_contrato) > 0:
         return dinheiro(valor_contrato)
     vig = vigencia_meses if vigencia_meses and VIGENCIA_MIN <= vigencia_meses <= VIGENCIA_MAX else VIGENCIA_PADRAO
-    return valor_contrato_seguro(valor_unico, valor_recorrente_mensal, vig)
-
-
-def valor_contrato_seguro(valor_unico: Decimal | None, mensal: Decimal | None, vigencia: int) -> Decimal:
-    return arredondar(dinheiro(valor_unico or ZERO) + dinheiro(mensal or ZERO) * vigencia)
+    return contrato_manual(valor_unico, valor_recorrente_mensal, vig)
 
 
 def validar_edicao(resultado: str) -> None:
@@ -252,7 +256,7 @@ def novos_valores(atual: Valores, enviados: dict, *, com_itens: bool, criando: b
     if enviados.get("valor_contrato") is not None:
         contrato = validar_valor_contrato(enviados["valor_contrato"])
     elif criando or mudou:
-        contrato = valor_contrato(unico, mensal, vig)
+        contrato = contrato_manual(unico, mensal, vig)
     else:
         contrato = atual.valor_contrato
     return Valores(unico, rec, freq, mensal, contrato, vig)

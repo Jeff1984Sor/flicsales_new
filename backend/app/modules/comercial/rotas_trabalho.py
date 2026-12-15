@@ -462,7 +462,7 @@ def hoje_comercial(ctx: Ctx, funil_id: int | None = None):
         for e in sv.etapas_do_funil(db, funil.id):
             da_etapa = [o for o in abertas if o.etapa_id == e.id]
             saude.append({"etapa_id": e.id, "etapa": e.nome, "quantidade": len(da_etapa),
-                          "valor": sv.soma(o.valor_unico for o in da_etapa), "probabilidade": e.probabilidade})
+                          "valor": sv.soma(sv.valor_contrato_de(o) for o in da_etapa), "probabilidade": e.probabilidade})
 
     # Leitura do momento (regras): vencidos (se o perfil vê o Financeiro), sem próxima ação, além do limite, atrasadas
     empresas = sv.nomes_empresas(db, [o.empresa_id for o in abertas] + [a.empresa_id for a in pendentes])
@@ -480,7 +480,7 @@ def hoje_comercial(ctx: Ctx, funil_id: int | None = None):
         hoje=ref, titulos=titulos,
         oportunidades=[OportunidadeResumo(
             id=o.id, titulo=o.titulo, empresa=empresas.get(o.empresa_id),
-            etapa=etapas[o.etapa_id].nome if o.etapa_id in etapas else None, valor=o.valor_unico,
+            etapa=etapas[o.etapa_id].nome if o.etapa_id in etapas else None, valor=sv.valor_contrato_de(o),
             proxima_acao=o.proxima_acao, entrou_etapa_em=o.entrou_etapa_em,
             limite_dias=etapas[o.etapa_id].limite_dias if o.etapa_id in etapas else None,
             atividade_pendente=com_pendente.get(o.id, 0) > 0) for o in abertas],
@@ -502,8 +502,8 @@ def hoje_comercial(ctx: Ctx, funil_id: int | None = None):
     previstas_mes = [x for x in forecast[0]["oportunidades"] if x["situacao"] == "prevista"]
     return HojeOut(
         nome=ctx.usuario.nome, hoje=ref,
-        pipeline_aberto=sv.soma(o.valor_unico for o in abertas), oportunidades_ativas=len(abertas),
-        em_negociacao=sv.soma(o.valor_unico for o in negociacao), em_negociacao_qtd=len(negociacao),
+        pipeline_aberto=sv.soma(sv.valor_contrato_de(o) for o in abertas), oportunidades_ativas=len(abertas),
+        em_negociacao=sv.soma(sv.valor_contrato_de(o) for o in negociacao), em_negociacao_qtd=len(negociacao),
         em_negociacao_etapa=nome_negociacao, tarefas_do_dia=len(do_dia), atividades_pendentes=len(do_dia),
         recebiveis_vinculados=recebiveis,
         atencao=sv.serializar_atividades(db, atencao, ref), agenda=sv.serializar_atividades(db, agenda, ref),

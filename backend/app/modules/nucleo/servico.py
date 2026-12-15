@@ -42,7 +42,7 @@ from app.domain.cadastro import (
     validar_papeis,
 )
 from app.domain.contatos import principal_de
-from app.modules.nucleo.models import CampoCustom, CampoPadraoConfig, Empresa, OpcaoLista, Pessoa, Produto
+from app.modules.nucleo.models import Anexo, CampoCustom, CampoPadraoConfig, Empresa, OpcaoLista, Pessoa, Produto
 from app.modules.nucleo.regras import DefCampo
 from app.modules.nucleo.regras import validar_campos_custom as _validar
 
@@ -381,6 +381,10 @@ def _mover_vinculos(db: Session, tipo: str, de: int, para: int) -> tuple[dict[st
                 n += 1
         if n:
             movidos[f"{nome_tabela}.{coluna}"] = n
+    # anexos apontam por tipo + id (sem FK): acompanham o cadastro
+    anexos = db.execute(update(Anexo).where(Anexo.objeto_tipo == tipo, Anexo.objeto_id == de).values(objeto_id=para))
+    if anexos.rowcount:
+        movidos["anexo.objeto_id"] = anexos.rowcount
     # quem já tinha sido unido ao absorvido passa a apontar para o principal (não é vínculo de negócio)
     modelo = _modelo_uniao(tipo)
     db.execute(update(modelo).where(modelo.unida_em_id == de).values(unida_em_id=para))

@@ -319,6 +319,24 @@ class EmpresaAnexo(Base, Timestamped):
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
 
 
+class Anexo(Base, Timestamped):
+    """Arquivo anexado a qualquer registro (0012), menos empresa/fornecedor, que têm `empresa_anexo`. `objeto_tipo` +
+    `objeto_id` apontam o registro (tipos em rotas_anexos.OBJETOS). Nunca apagado: arquivar = `ativo` false."""
+
+    __tablename__ = "anexo"
+    __table_args__ = (Index("ix_anexo_objeto", "objeto_tipo", "objeto_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    objeto_tipo: Mapped[str] = mapped_column(String(30))
+    objeto_id: Mapped[int] = mapped_column(Integer)
+    nome: Mapped[str] = mapped_column(String(200))
+    mime: Mapped[str | None] = mapped_column(String(100))
+    tamanho: Mapped[int] = mapped_column(Integer, default=0)
+    caminho: Mapped[str] = mapped_column(String(300))
+    enviado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
 class UniaoCadastro(Base):
     """Qualidade de dados (0010): união confirmada de dois cadastros (empresa ou pessoa). Os vínculos do absorvido
     passam para o principal; o absorvido fica inativo com `unida_em_id`. Nada se apaga. `resumo` guarda quantos

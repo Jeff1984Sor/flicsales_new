@@ -269,7 +269,7 @@ def enviar_email_proposta(proposta_id: int, dados: PropostaEnvioIn, ctx: Ctx):
 
 # ================================================================================================ metas e forecast
 FORMULA_META = {
-    "receita_unica_ganha": "Σ valor único das oportunidades ganhas no período",
+    "receita_unica_ganha": "Σ valor fechado das oportunidades ganhas no período",
     "mrr_novo": "Σ valor recorrente mensal das oportunidades ganhas no período",
     "vendas_ganhas": "quantidade de oportunidades ganhas no período",
     "atividades_concluidas": "quantidade de atividades concluídas no período",
@@ -481,7 +481,7 @@ def forecast(ctx: Ctx, funil_id: int | None = None):
         q = q.where(Oportunidade.funil_id == funil_id)
     abertas = list(ctx.db.scalars(q))
     etapas = {e.id: e for e in ctx.db.scalars(select(Etapa))}
-    itens = [ItemForecast(o.valor_unico, etapas[o.etapa_id].probabilidade if o.etapa_id in etapas else 0)
+    itens = [ItemForecast(sv.valor_contrato_de(o), etapas[o.etapa_id].probabilidade if o.etapa_id in etapas else 0)
              for o in abertas]
     por_etapa = []
     for e in sorted(etapas.values(), key=lambda e: (e.funil_id, e.ordem)):
@@ -491,18 +491,18 @@ def forecast(ctx: Ctx, funil_id: int | None = None):
         if not da and not funil_id:
             continue
         por_etapa.append({"etapa": e.nome, "probabilidade": e.probabilidade, "quantidade": len(da),
-                          "valor": sv.soma(o.valor_unico for o in da),
-                          "ponderado": forecast_ponderado([ItemForecast(o.valor_unico, e.probabilidade) for o in da])})
+                          "valor": sv.soma(sv.valor_contrato_de(o) for o in da),
+                          "ponderado": forecast_ponderado([ItemForecast(sv.valor_contrato_de(o), e.probabilidade) for o in da])})
     return ForecastOut(
-        pipeline_aberto=sv.soma(o.valor_unico for o in abertas), ponderado=forecast_ponderado(itens),
+        pipeline_aberto=sv.soma(sv.valor_contrato_de(o) for o in abertas), ponderado=forecast_ponderado(itens),
         mrr_potencial=sv.soma(o.valor_recorrente_mensal for o in abertas),
         sem_previsao=sum(1 for o in abertas if o.previsao_fechamento is None), abertas=len(abertas),
         por_etapa=por_etapa,
-        formulas={"pipeline_aberto": "Σ valor único das oportunidades abertas (exclui ganhos e perdas)",
+        formulas={"pipeline_aberto": "Σ valor do contrato das oportunidades abertas (exclui ganhos e perdas)",
                   "ponderado": FORMULAS["forecast_ponderado"],
-                  "mrr_potencial": "Σ valor recorrente mensal das abertas (separado do valor único)",
+                  "mrr_potencial": "Σ valor recorrente mensal das abertas (já incluído no valor do contrato)",
                   "sem_previsao": "abertas sem data de previsão de fechamento",
-                  "valor_contrato": "valor único + valor recorrente mensal × vigência (meses)"},
+                  "valor_contrato": "valor recorrente mensal × vigência (meses) + itens sem recorrência"},
         limite="Projeção comercial por parâmetros, sem previsão estatística e sem compor o caixa.",
         oportunidades=_tabela_forecast(ctx.db, abertas, etapas))
 
@@ -634,7 +634,7 @@ def desempenho(ctx: Ctx, inicio: date | None = None, fim: date | None = None, fu
         responsavel_id=responsavel_id,
         conversao=IndicadorCalculado(valor=conv, detalhe=f"{len(ganhas)} ganhas / {len(ganhas) + len(perdidas)} encerradas",
                                      formula=FORMULAS["conversao"]),
-        receita_ganha=IndicadorCalculado(valor=receita, detalhe="Valores únicos no período",
+        receita_ganha=IndicadorCalculado(valor=receita, detalhe="Valores fechados no período",
                                          formula=FORMULAS["receita_ganha"]),
         ticket_medio=IndicadorCalculado(valor=ticket, detalhe=f"{formatar_brl(receita)} / {len(ganhas)} venda(s)",
                                         formula=FORMULAS["ticket_medio"]),
@@ -700,7 +700,7 @@ def _calcular(ctx: Ctx, metrica: str, filtro_campo_id: int | None, filtro_valor:
         abertas = [o for o in abertas if valor_corresponde((o.campos_custom or {}).get(campo.slug), filtro_valor)]
         descricao += f" · {campo.nome} = {filtro_valor.strip()}"
     if metrica == "soma_valor_unico":
-        valor, formula = sv.soma(o.valor_unico for o in abertas), "Σ valor único das oportunidades abertas filtradas"
+        valor, formula = sv.soma(sv.valor_contrato_de(o) for o in abertas), "Σ valor do contrato das oportunidades abertas filtradas"
     else:
         valor, formula = Decimal(len(abertas)), "quantidade de oportunidades abertas filtradas"
     return PreviaIndicador(valor=valor, quantidade=len(abertas), descricao=descricao,
@@ -733,7 +733,7 @@ def dashboard(ctx: Ctx, funil_id: int | None = None):
     if funil:
         for e in sv.etapas_do_funil(db, funil.id):
             da = [o for o in abertas if o.etapa_id == e.id]
-            por_etapa.append({"etapa": e.nome, "quantidade": len(da), "valor": sv.soma(o.valor_unico for o in da)})
+            por_etapa.append({"etapa": e.nome, "quantidade": len(da), "valor": sv.soma(sv.valor_contrato_de(o) for o in da)})
     ids = [o.id for o in ops]
     recebiveis = db.scalar(select(func.count()).select_from(Titulo).where(
         Titulo.origem_oportunidade_id.in_(ids), Titulo.status != "cancelado")) if ids else 0
@@ -742,7 +742,7 @@ def dashboard(ctx: Ctx, funil_id: int | None = None):
     alto = [o for o in abertas if str((o.campos_custom or {}).get("interesse", "")).lower() == "alto"]
     indicadores = list(db.scalars(select(IndicadorConfig).where(IndicadorConfig.ativo.is_(True))
                                   .order_by(IndicadorConfig.id)))
-    return DashboardOut(pipeline_alto_interesse=sv.soma(o.valor_unico for o in alto), oportunidades=len(ops),
+    return DashboardOut(pipeline_alto_interesse=sv.soma(sv.valor_contrato_de(o) for o in alto), oportunidades=len(ops),
                         recebiveis=recebiveis or 0, proximas_acoes=pendentes, funil_id=funil.id if funil else None,
                         pipeline_por_etapa=por_etapa, indicadores=_serializar_indicadores(ctx, indicadores))
 

@@ -104,7 +104,7 @@ def catalogo(ctx: Ctx) -> dict[str, Any]:
         "acoes": [{"id": k, "rotulo": v, "envio": k in dom.CANAL_DA_ACAO} for k, v in dom.ACOES.items()],
         "operadores": [{"id": k, "rotulo": v} for k, v in dom.OPERADORES.items()],
         "tipos_atividade": [{"id": k, "rotulo": v} for k, v in dom.TIPOS_ATIVIDADE_ROTULO.items()],
-        "campos_padrao": {"comercial": [{"slug": "valor", "nome": "Valor único"}, {"slug": "etapa", "nome": "Etapa"},
+        "campos_padrao": {"comercial": [{"slug": "valor", "nome": "Valor do contrato"}, {"slug": "etapa", "nome": "Etapa"},
                                         {"slug": "proxima_acao", "nome": "Próxima ação"}],
                           "financeiro": [{"slug": "saldo_em_aberto", "nome": "Saldo em aberto"},
                                          {"slug": "valor", "nome": "Valor original"},

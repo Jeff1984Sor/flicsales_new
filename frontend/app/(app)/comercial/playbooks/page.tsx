@@ -9,6 +9,7 @@ import { BookOpenCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Anexos } from "@/components/flic/anexos";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { Drawer } from "@/components/flic/drawer";
 import { EmptyState } from "@/components/flic/empty-state";
@@ -240,6 +241,7 @@ function VerRoteiro({
           <Bloco titulo="Próxima ação padrão">
             <p className="text-sm">{p.proxima_acao || "—"}</p>
           </Bloco>
+          <Anexos objeto="playbook" id={p.id} className="mt-6" />
           <p className="mt-5 text-xs text-muted">
             Responsável pelo conteúdo: {p.responsavel_nome ?? "—"}
             {p.versao_autor_nome ? ` · versão ${p.versao} por ${p.versao_autor_nome}` : ""}

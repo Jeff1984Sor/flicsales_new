@@ -7,9 +7,11 @@ import { useState } from "react";
 
 import { CHAVE, Limite } from "@/components/financeiro/comum";
 import { FormTransferencia } from "@/components/financeiro/form-transferencia";
+import { Anexos } from "@/components/flic/anexos";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { DataTable, type Coluna } from "@/components/flic/data-table";
 import { Dinheiro } from "@/components/flic/dinheiro";
+import { Drawer } from "@/components/flic/drawer";
 import { useAtalhoNovo } from "@/components/flic/eventos";
 import { PageHeader } from "@/components/flic/page-header";
 import { Button } from "@/components/ui/button";
@@ -32,6 +34,7 @@ const POR_PAGINA = 50;
 export default function FinanceiroTransferenciasPage() {
   const { pode } = useAuth();
   const [nova, setNova] = useState(false);
+  const [sel, setSel] = useState<Transferencia | null>(null);
   const [pagina, setPagina] = useState(1);
   const podeCriar = pode("financeiro.caixa.editar");
   useAtalhoNovo(() => podeCriar && setNova(true));
@@ -64,11 +67,29 @@ export default function FinanceiroTransferenciasPage() {
         colunas={COLUNAS}
         linhas={lista.data?.itens}
         chave={(t) => t.id}
+        onLinha={setSel}
         carregando={lista.isPending}
         vazio={{ icone: ArrowLeftRight, titulo: "Nenhuma transferência registrada.", descricao: "Transferências entre contas não são receita nem despesa." }}
         paginacao={lista.data ? { pagina, porPagina: POR_PAGINA, total: lista.data.total, onChange: setPagina } : undefined}
       />
       <Limite>Registro entre contas, sem envio de dinheiro. Não altera receita ou despesa.</Limite>
+      <Drawer
+        aberto={!!sel}
+        onFechar={() => setSel(null)}
+        rotulo="CAIXA / TRANSFERÊNCIA"
+        titulo={sel ? `${sel.conta_origem_nome} → ${sel.conta_destino_nome}` : undefined}
+        descricao={sel ? data(sel.data) : undefined}
+      >
+        {sel && (
+          <>
+            <p className="text-[29px] font-bold">
+              <Dinheiro valor={sel.valor} />
+            </p>
+            {sel.descricao && <p className="mt-2 text-sm text-muted">{sel.descricao}</p>}
+            <Anexos objeto="transferencia" id={sel.id} className="mt-6" />
+          </>
+        )}
+      </Drawer>
       <FormTransferencia aberto={nova} onFechar={() => setNova(false)} />
     </>
   );

@@ -404,7 +404,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="grid min-h-[calc(100dvh-var(--tb)-var(--faixa))] grid-cols-1 md:grid-cols-[232px_1fr]">
         <Lateral modulo={modulo} />
-        <main id="conteudo" className="mx-auto w-full max-w-[1600px] px-3.5 py-5 md:px-[25px] md:py-[25px] min-[1100px]:px-9 min-[1100px]:py-[30px]">
+        <main id="conteudo" className="mx-auto w-full max-w-[1600px] px-3.5 pt-5 pb-20 md:px-[25px] md:pt-[25px] min-[1100px]:px-9 min-[1100px]:pt-[30px]">
           <Migalhas modulo={modulo} tela={rota?.label} />
           {bloqueada ? <SemAcesso /> : children}
         </main>

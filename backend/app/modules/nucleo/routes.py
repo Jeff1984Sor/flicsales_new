@@ -1927,3 +1927,8 @@ def qualidade_unioes(ctx: Ctx, tipo: TipoCadastro | None = None, limite: int = Q
     if tipo:
         q = q.where(UniaoCadastro.tipo == tipo)
     return [_uniao_saida(ctx, u) for u in ctx.db.scalars(q.order_by(UniaoCadastro.id.desc()).limit(limite))]
+
+
+from app.modules.nucleo import rotas_anexos  # noqa: E402  (anexos em qualquer registro)
+
+router.include_router(rotas_anexos.router)

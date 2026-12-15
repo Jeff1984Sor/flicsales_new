@@ -51,7 +51,7 @@ export default function DashboardsPage() {
         </div>
       )}
       <Metricas>
-        <KpiCard rotulo="Pipeline · alto interesse" valor={isError ? "—" : <Dinheiro valor={d?.pipeline_alto_interesse} />} detalhe="Filtro por campo personalizado" formula="Σ valor único das abertas com Interesse = Alto" carregando={isPending && !isError} />
+        <KpiCard rotulo="Pipeline · alto interesse" valor={isError ? "—" : <Dinheiro valor={d?.pipeline_alto_interesse} />} detalhe="Filtro por campo personalizado" formula="Σ valor do contrato das abertas com Interesse = Alto" carregando={isPending && !isError} />
         <KpiCard rotulo="Oportunidades" valor={kpi(d?.oportunidades)} detalhe="Registros no seu escopo" carregando={isPending && !isError} />
         <KpiCard rotulo="Recebíveis" valor={kpi(d?.recebiveis)} detalhe="Gerados por vendas ganhas" carregando={isPending && !isError} />
         <KpiCard rotulo="Próximas ações" valor={kpi(d?.proximas_acoes)} detalhe="Atividades pendentes" carregando={isPending && !isError} />
@@ -179,7 +179,7 @@ function FormIndicador({ onFechar }: { onFechar: () => void }) {
       </CampoDrawer>
       <CampoDrawer rotulo="Métrica">
         <NativeSelect name="metrica" value={metrica} onChange={(e) => setMetrica(e.target.value as Metrica)}>
-          <option value="soma_valor_unico">Soma do valor único</option>
+          <option value="soma_valor_unico">Soma do valor do contrato</option>
           <option value="quantidade">Quantidade</option>
         </NativeSelect>
       </CampoDrawer>

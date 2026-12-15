@@ -7,7 +7,7 @@
  *  - `id: number | null`      oportunidade aberta (null = fechado)
  *  - `onFechar: () => void`
  *
- * Topo: etapas clicáveis do funil + Ganho / Marcar como perdido (modal com motivo da lista e anotação).
+ * Topo: etapas clicáveis do funil + Ganho / Perdido (modal com motivo da lista e anotação).
  * Esquerda (≈ 2/3): ações Nova anotação · Nova atividade · Condições comerciais · E-mail · Gerar proposta, contexto da
  * negociação e as abas Histórico · Atividades · Anotações · Produtos e serviços · E-mails · Propostas.
  * Direita (≈ 1/3): dados cadastrados (empresa, contatos, responsável, funil/etapa com objetivo e descrição, previsão,
@@ -24,6 +24,7 @@ import { Drawer } from "@/components/flic/drawer";
 import { Etiqueta } from "@/components/flic/etiqueta";
 import { abrirAssistente } from "@/components/flic/eventos";
 import { NativeSelect } from "@/components/flic/form";
+import { Anexos } from "@/components/flic/anexos";
 import { Fonte } from "@/components/flic/fonte";
 import { notificar } from "@/components/flic/toast";
 import { useConcluirAtividade } from "@/components/playbooks/concluir-atividade";
@@ -92,12 +93,12 @@ const FILTROS_HISTORICO: { valor: string; rotulo: string; tipos: string[] }[] = 
 type Aba = "historico" | "atividades" | "anotacoes" | "produtos" | "emails" | "propostas";
 
 const ABAS: { valor: Aba; rotulo: string }[] = [
-  { valor: "historico", rotulo: "Histórico" },
-  { valor: "atividades", rotulo: "Atividades" },
   { valor: "anotacoes", rotulo: "Anotações" },
-  { valor: "produtos", rotulo: "Produtos e serviços" },
+  { valor: "atividades", rotulo: "Atividades" },
   { valor: "emails", rotulo: "E-mails" },
+  { valor: "produtos", rotulo: "Produtos e serviços" },
   { valor: "propostas", rotulo: "Propostas" },
+  { valor: "historico", rotulo: "Histórico" },
 ];
 
 /** A rota de histórico pode devolver a lista ou uma página. */
@@ -111,7 +112,7 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
   const enviarEmail = pode("comercial.comunicacoes.editar");
   const invalidar = useInvalidarComercial();
   const { data: opcoes } = useOpcoes();
-  const [aba, setAba] = useState<Aba>("historico");
+  const [aba, setAba] = useState<Aba>("anotacoes");
   const [ganho, setGanho] = useState(false);
   const [perda, setPerda] = useState(false);
   const [edicao, setEdicao] = useState(false);
@@ -152,7 +153,7 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
   };
 
   const fechar = () => {
-    setAba("historico");
+    setAba("anotacoes");
     onFechar();
   };
 
@@ -209,7 +210,7 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
                   <>
                     <Button onClick={() => setGanho(true)}>Ganho</Button>
                     <Button variant="outline" onClick={() => setPerda(true)}>
-                      Marcar como perdido
+                      Perdido
                     </Button>
                   </>
                 )}
@@ -273,7 +274,7 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
                   <Fonte fonte={o.contexto.fonte ?? undefined} limite={o.contexto.limite} />
                 </div>
 
-                <div role="tablist" aria-label="Seções da oportunidade" className="mt-5 flex gap-1 overflow-x-auto border-b border-line">
+                <div role="tablist" aria-label="Seções da oportunidade" className="mt-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
                   {ABAS.map((a) => (
                     <button
                       key={a.valor}
@@ -315,6 +316,10 @@ export function OportunidadeDrawer({ id, onFechar }: { id: number | null; onFech
                   onEditar={() => setEdicao(true)}
                   playbook={<PlaybookDaEtapa oportunidadeId={o.id} responsavelId={o.responsavel_id} onAbrirTarefa={abrirTarefa} />}
                 />
+                {/* fica ao lado das abas: dá para anexar de qualquer uma delas */}
+                <div className="rounded-[10px] border border-line bg-surface p-4">
+                  <Anexos objeto="oportunidade" id={o.id} />
+                </div>
                 <ContatosOportunidade oportunidadeId={o.id} empresaId={o.empresa_id} editar={editar} />
                 <Recebiveis o={o} />
               </aside>
@@ -410,9 +415,6 @@ function DadosOportunidade({
       <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
         <Linha rotulo="Previsão">{o.previsao_fechamento ? data(o.previsao_fechamento) : "Não definida"}</Linha>
         <Linha rotulo="Interesse">{o.interesse_rotulo ?? rotuloInteresse(o.interesse)}</Linha>
-        <Linha rotulo="Valor único">
-          <Dinheiro valor={o.valor_unico} />
-        </Linha>
         <Linha rotulo="Valor recorrente">
           <Dinheiro valor={o.valor_recorrente ?? o.valor_recorrente_mensal} />
         </Linha>

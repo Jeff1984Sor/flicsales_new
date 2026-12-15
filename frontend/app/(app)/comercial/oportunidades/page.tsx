@@ -91,7 +91,7 @@ function TelaOportunidades() {
   const colunas = (funil?.etapas ?? []).map((e) => {
     const itens = abertas.filter((o) => o.etapa_id === e.id);
     // soma em centavos para não acumular erro de ponto flutuante
-    const centavos = itens.reduce((t, o) => t + Math.round(Number(o.valor_unico) * 100), 0);
+    const centavos = itens.reduce((t, o) => t + Math.round(Number(o.valor_contrato ?? 0) * 100), 0);
     return {
       id: String(e.id),
       titulo: e.nome,
@@ -169,7 +169,7 @@ function TelaOportunidades() {
               }
               titulo={o.titulo}
               subtitulo={o.empresa_nome ?? "Empresa a definir"}
-              valor={<Dinheiro valor={o.valor_unico} />}
+              valor={<Dinheiro valor={o.valor_contrato ?? "0"} />}
               rodape={`${o.responsavel_nome ?? ""} · ${o.previsao_fechamento ? `Previsão ${data(o.previsao_fechamento)}` : "Sem previsão de fechamento"}`}
             />
           )}
@@ -187,7 +187,7 @@ function TelaOportunidades() {
                 <Etiqueta tom={o.resultado === "ganha" ? "green" : "amber"}>{o.resultado === "ganha" ? "Ganha" : "Perdida"}</Etiqueta>
                 <span className="font-medium">{o.empresa_nome ?? "—"}</span>
                 <span className="text-muted">· {o.titulo} ·</span>
-                <Dinheiro valor={o.valor_unico} />
+                <Dinheiro valor={o.valor_contrato ?? "0"} />
                 <span className="text-xs text-muted">{data(o.resultado === "ganha" ? o.ganha_em : o.perdida_em)}</span>
                 <span className="ml-auto flex gap-2">
                   <Button variant="outline" size="sm" onClick={() => setAberta(o.id)}>

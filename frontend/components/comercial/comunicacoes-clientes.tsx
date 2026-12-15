@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AtividadeForm } from "@/components/comercial/atividade-form";
 import { lerForm, nulo, numeroOuNulo, useInvalidarComercial, useOpcoes } from "@/components/comercial/dados";
+import { Anexos } from "@/components/flic/anexos";
 import { BarraFiltros } from "@/components/flic/barra-filtros";
 import { CampoDrawer, Drawer } from "@/components/flic/drawer";
 import { EmptyState } from "@/components/flic/empty-state";
@@ -185,6 +186,7 @@ export function ComunicacoesClientes({ abas }: { abas?: React.ReactNode }) {
             onWhatsApp={podeWhats ? () => setEmail({ canal: "whatsapp", empresaId: sel.empresa_id, oportunidadeId: sel.oportunidade_id }) : undefined}
           />
         )}
+        {sel && <Anexos objeto="comunicacao" id={sel.id} className="mt-6" />}
       </Drawer>
       {email && <EnviarComunicacao key={`${email.canal}-${email.empresaId}-${email.oportunidadeId}`} inicial={email} onFechar={() => setEmail(null)} />}
     </>
