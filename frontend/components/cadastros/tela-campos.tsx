@@ -4,7 +4,7 @@
  * TelaCampos — "Campos de dados" (antigo "Campos personalizados"; protótipo `fields`/`newField`/`fieldDeps`).
  * Abas por objeto: Oportunidades · Empresas · Pessoas · Produtos e serviços. Cada aba tem três blocos:
  *  1. Campos personalizados — ordem (arrastar ou ↑/↓), nome, tipo, obrigatoriedade, preferência "visível", criado em,
- *     ações (Editar · Dependências). Drawer de criação/edição com um só funil: "Exibir no funil" → "a partir da etapa" e "Exigir no funil" (etapa desse funil).
+ *     ações (Editar · Dependências). Drawer de criação/edição com um só funil: "Exibir no funil" → "a partir da etapa".
  *  2. Sugestão de campos — modelos prontos com "+ Adicionar campo" (cria o campo já configurado).
  *  3. Campos padrões — campos fixos do sistema, com obrigatoriedade e visibilidade no cadastro (lápis abre o ajuste;
  *     campos sempre obrigatórios ficam sem lápis).
@@ -91,13 +91,6 @@ function useFunisParaCampos(ligado: boolean) {
   });
 }
 
-const funilDaEtapa = (funis: FunilEscolha[], etapaId: number | null) =>
-  etapaId == null ? undefined : funis.find((g) => g.etapas.some((e) => e.id === etapaId));
-const posicao = (funis: FunilEscolha[], etapaId: number | null) => {
-  const g = funilDaEtapa(funis, etapaId);
-  return g ? g.etapas.findIndex((e) => e.id === etapaId) : -1;
-};
-
 const ROTULO_DEP = { dashboard: "Dashboard", automacao: "Automação", etapa: "Etapa", registros: "Cadastro" } as const;
 
 interface FormCampo {
@@ -106,7 +99,6 @@ interface FormCampo {
   objeto: ObjetoCampo;
   opcoes: string;
   obrigatorio: boolean;
-  exigido_na_etapa_id: number | null;
   exibir_funil_id: number | null;
   exibir_etapa_id: number | null;
 }
@@ -141,7 +133,6 @@ function FormularioCampo({
     objeto: c?.objeto ?? objetoPadrao,
     opcoes: (c?.opcoes ?? []).join("\n"),
     obrigatorio: c?.obrigatorio ?? false,
-    exigido_na_etapa_id: c?.exigido_na_etapa_id ?? null,
     exibir_funil_id: c?.exibir_funil_id ?? null,
     exibir_etapa_id: c?.exibir_etapa_id ?? null,
   });
@@ -149,23 +140,10 @@ function FormularioCampo({
   const oportunidade = f.objeto === "oportunidade";
   const funis = useFunisParaCampos(oportunidade);
   const lista = funis.data ?? [];
-  // um só funil: o de exibição. A etapa exigida é escolhida nele (a partir da etapa em que o campo aparece);
-  // sem funil escolhido, a lista de etapas vem agrupada por funil.
   const funilExibir = f.exibir_funil_id != null ? String(f.exibir_funil_id) : "";
   const etapasExibir = lista.find((g) => g.chave === funilExibir)?.etapas ?? [];
-  const inicioExibir = f.exibir_etapa_id == null ? 0 : Math.max(0, etapasExibir.findIndex((e) => e.id === f.exibir_etapa_id));
-  const etapasExigir = etapasExibir.slice(inicioExibir);
   // campo antigo pode ser sim/não: aparece só para exibir o tipo gravado
   const tipos = c && !TIPOS_CAMPO_CRIACAO.includes(c.tipo) ? [...TIPOS_CAMPO_CRIACAO, c.tipo] : TIPOS_CAMPO_CRIACAO;
-
-  function conflito(): string | null {
-    if (!oportunidade || f.exibir_funil_id == null || f.exigido_na_etapa_id == null) return null;
-    const exigidoEm = funilDaEtapa(lista, f.exigido_na_etapa_id);
-    if (exigidoEm && exigidoEm.chave !== String(f.exibir_funil_id)) return "O campo é exigido numa etapa de outro funil, onde ele não aparece.";
-    if (f.exibir_etapa_id != null && posicao(lista, f.exigido_na_etapa_id) < posicao(lista, f.exibir_etapa_id))
-      return "O campo é exigido numa etapa anterior à etapa em que ele passa a aparecer.";
-    return null;
-  }
 
   return (
     <form
@@ -173,16 +151,13 @@ function FormularioCampo({
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        const erro = conflito();
-        if (erro) {
-          notificar.erro(erro);
-          return;
-        }
         const opcoes = COM_OPCOES.includes(f.tipo) ? f.opcoes.split("\n").map((o) => o.trim()).filter(Boolean) : [];
-        const base: CorpoCampo = { nome: f.nome, obrigatorio: f.obrigatorio, exigido_na_etapa_id: oportunidade ? f.exigido_na_etapa_id : null };
+        const base: CorpoCampo = { nome: f.nome, obrigatorio: f.obrigatorio };
         // "Exibir na etapa" só vai quando mudou (servidor anterior ao campo novo segue aceitando o resto)
         const exibirMudou = f.exibir_funil_id !== (c?.exibir_funil_id ?? null) || f.exibir_etapa_id !== (c?.exibir_etapa_id ?? null);
-        const exibir = oportunidade && exibirMudou ? { exibir_funil_id: f.exibir_funil_id, exibir_etapa_id: f.exibir_etapa_id } : {};
+        // a exigência por etapa saiu do formulário: campo antigo que ainda a tenha perde a regra ao mudar de funil/etapa (senão o servidor recusaria)
+        const limparExigencia = c?.exigido_na_etapa_id != null ? { exigido_na_etapa_id: null } : {};
+        const exibir = oportunidade && exibirMudou ? { exibir_funil_id: f.exibir_funil_id, exibir_etapa_id: f.exibir_etapa_id, ...limparExigencia } : {};
         onEnviar(
           c
             ? { ...base, ...exibir, ...(COM_OPCOES.includes(c.tipo) ? { opcoes } : {}) }
@@ -237,11 +212,7 @@ function FormularioCampo({
                 disabled={desabilitado}
                 onChange={(e) => {
                   const novoFunil = e.target.value && !e.target.value.startsWith("n:") ? Number(e.target.value) : null;
-                  setF((x) => {
-                    // a etapa exigida precisa ser do funil escolhido
-                    const manter = novoFunil == null || funilDaEtapa(lista, x.exigido_na_etapa_id)?.chave === String(novoFunil);
-                    return { ...x, exibir_funil_id: novoFunil, exibir_etapa_id: null, exigido_na_etapa_id: manter ? x.exigido_na_etapa_id : null };
-                  });
+                  setF((x) => ({ ...x, exibir_funil_id: novoFunil, exibir_etapa_id: null }));
                 }}
               >
                 <option value="">Todos os funis</option>
@@ -267,30 +238,6 @@ function FormularioCampo({
               </Field>
             )}
           </div>
-          <Field label="Exigir no funil" dica="Opcional. A oportunidade só avança para esta etapa com o campo preenchido.">
-            <NativeSelect
-              value={f.exigido_na_etapa_id ?? ""}
-              disabled={desabilitado}
-              onChange={(e) => set("exigido_na_etapa_id", e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">Não exigir</option>
-              {funilExibir
-                ? etapasExigir.map((et) => (
-                    <option key={et.id} value={et.id}>
-                      {et.nome}
-                    </option>
-                  ))
-                : lista.map((g) => (
-                    <optgroup key={g.chave} label={g.nome}>
-                      {g.etapas.map((et) => (
-                        <option key={et.id} value={et.id}>
-                          {et.nome}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-            </NativeSelect>
-          </Field>
         </>
       )}
       {funis.isError && oportunidade && <p className="text-xs text-muted">Não foi possível carregar os funis agora.</p>}
