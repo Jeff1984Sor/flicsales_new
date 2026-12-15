@@ -17,7 +17,7 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 const schema = z.object({
-  identificador: z.string().trim().min(1, "Informe seu login"),
+  identificador: z.string().trim().min(1, "Informe seu login").refine((s) => !s.includes("@"), "Use o seu login curto (ex.: marina), não o e-mail."),
   senha: z.string().min(1, "Informe a senha"),
 });
 

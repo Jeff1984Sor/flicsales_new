@@ -46,6 +46,7 @@ export default function EsqueciSenhaPage() {
 
   const pedir = (e: React.FormEvent) => {
     e.preventDefault();
+    if (identificador.includes("@")) return toast.error("Use o seu login curto (ex.: marina), não o e-mail.");
     void executar(
       () => api.post(canal === "email" ? "/auth/forgot" : "/auth/forgot-codigo", { identificador }, { auth: false }),
       () => setEtapa(canal === "email" ? "enviado" : "codigo"),

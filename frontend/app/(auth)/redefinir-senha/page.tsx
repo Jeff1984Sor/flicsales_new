@@ -51,7 +51,7 @@ export default function RedefinirSenhaPage() {
           <CheckCircle2 className="size-7 text-success" />
         </div>
         <h1 className="text-2xl font-semibold">Senha definida!</h1>
-        <p className="text-sm text-muted-foreground">Agora é só entrar com o seu e-mail e a nova senha.</p>
+        <p className="text-sm text-muted-foreground">Agora é só entrar com o seu login (não é o e-mail) e a nova senha. O login está no e-mail que você recebeu.</p>
         <Button className="h-11 w-full" render={<Link href="/login" />}>
           Ir para o login
         </Button>

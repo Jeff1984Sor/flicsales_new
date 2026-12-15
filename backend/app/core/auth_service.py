@@ -175,6 +175,8 @@ def enviar_link_email(db: Session, u: Usuario, *, convite: bool = False) -> bool
     else:
         assunto = "Redefinição de senha"
         texto = f"Olá, {u.nome}.\n\nPara criar uma nova senha, acesse:\n{link}"
+    if u.login:  # ninguém entra com e-mail: o link precisa dizer com qual login entrar
+        texto += f"\n\nSeu login para entrar é: {u.login} (não é o e-mail)."
     texto += f"\n\nO link vale por {horas} horas e só pode ser usado uma vez. Se não foi você, ignore este e-mail."
     return mail.enviar([u.email], assunto, texto, db=db, assinar=True)  # e-mail do sistema: assinatura da Identidade
 

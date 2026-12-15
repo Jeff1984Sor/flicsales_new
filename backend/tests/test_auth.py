@@ -168,6 +168,7 @@ def test_reset_por_email_uso_unico_e_invalida_sessoes(client, db, admin, emails)
     antiga = entrar(client, "admin").json()
     client.post("/api/auth/forgot", json={"identificador": "admin"})
     token = _token_do_email(emails)
+    assert f"Seu login para entrar é: {admin.login}" in emails[-1][2]  # ninguém entra com e-mail
     linha = db.scalar(select(RecuperacaoSenha))
     assert token not in linha.digest and linha.canal == "email"  # só o digest fica no banco
 
