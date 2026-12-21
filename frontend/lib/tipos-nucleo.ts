@@ -278,6 +278,10 @@ export interface Fornecedor extends Endereco {
 export interface Categoria {
   id: number;
   nome: string;
+  /** Código do plano de contas (1, 1.1…). */
+  codigo: string | null;
+  /** Profundidade na árvore (0 = conta principal); vem na lista. */
+  nivel?: number;
   natureza: Natureza;
   superior_id: number | null;
   superior_nome: string | null;

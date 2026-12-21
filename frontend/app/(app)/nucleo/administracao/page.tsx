@@ -30,7 +30,7 @@ const CARTOES: Cartao[] = [
     recurso: "orquestracao.fluxos",
   },
   { titulo: "Identidade", texto: "Nome, logo, cores e assinatura padrão de e-mail.", icone: Palette, href: "/configuracoes/identidade", recurso: "configuracoes" },
-  { titulo: "Categorias e contas", texto: "Plano de categorias, centros de custo e contas financeiras.", icone: FolderTree, href: "/financeiro/categorias", recurso: "financeiro.cadastros" },
+  { titulo: "Plano de contas", texto: "Plano de contas, centros de custo e contas financeiras.", icone: FolderTree, href: "/financeiro/categorias", recurso: "financeiro.cadastros" },
   {
     titulo: "Qualidade de dados",
     texto: "Duplicidades, dados incompletos e vínculos a revisar, com união revisada que preserva o histórico.",

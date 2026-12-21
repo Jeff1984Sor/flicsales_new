@@ -286,6 +286,31 @@ export interface FilaCobranca {
   em_contestacao: boolean;
 }
 
+export interface DecisaoFinanceira {
+  tipo: "vencido" | "rascunho" | "aprovacao";
+  titulo_id: number;
+  empresa_nome: string;
+  descricao: string;
+  valor: string;
+  vencimento: string | null;
+  texto: string;
+  acao: string;
+}
+
+/** GET /financeiro/gestao. `null` = o perfil não vê aquela parte (a tela esconde). */
+export interface GestaoFinanceira {
+  hoje: string;
+  recebiveis_abertos: Indicador;
+  vencidos: Indicador;
+  vencidos_qtd: number;
+  pagamentos_pendentes: Indicador | null;
+  aprovacoes_pendentes: number | null;
+  saldo_gerencial: Indicador | null;
+  decisoes: DecisaoFinanceira[];
+  compromissos: Cobranca[] | null;
+  limites: string[];
+}
+
 export interface HojeFinanceiro {
   hoje: string;
   /** null = perfil sem financeiro.caixa.ver (esconde o KPI). */

@@ -498,6 +498,12 @@ def ganhar(op_id: int, dados: GanharIn, ctx: Ctx):
         db, oportunidade_id=op.id, titulo=op.titulo, empresa_id=empresa.id if empresa else None, valor=valor,
         condicao=dados.condicao, primeiro_vencimento=dados.primeiro_vencimento, responsavel_id=op.responsavel_id)
     op.empresa_id = empresa.id
+    if not empresa.papel_cliente or empresa.papel_prospect:  # venda ganha: a empresa passa a ser Cliente
+        antes_emp = audit.snapshot(empresa)
+        empresa.papel_cliente, empresa.papel_prospect = True, False
+        a_emp, d_emp = audit.diff(antes_emp, audit.snapshot(empresa))
+        ctx.auditar("empresa.alterar", "empresa", empresa.id, descricao=f"{empresa.nome} virou Cliente (venda ganha)",
+                    antes=a_emp, depois=d_emp)
     op.valor_unico = op.valor_contrato = valor  # valor acordado no fechamento
     op.resultado = "ganha"
     op.ganha_em = sv.hoje()

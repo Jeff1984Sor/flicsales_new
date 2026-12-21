@@ -42,6 +42,7 @@ from app.modules.financeiro.schemas import (
     ContestadosOut,
     DashboardsOut,
     GerarCompetenciaIn,
+    GestaoFinanceiraOut,
     HojeOut,
     MotivoIn,
     OpcoesFinanceiro,
@@ -60,7 +61,8 @@ from app.modules.nucleo.models import Categoria, CentroCusto, ContaFinanceira, E
 from app.modules.orquestracao import fluxos_servico
 
 # prévia de modelo não grava nada: basta ver as cobranças (o padrão de POST seria `editar`)
-adicionar_regras([("POST", r"/financeiro/cobrancas/\d+/modelos/\d+/previa$", "financeiro.cobrancas.ver")])
+adicionar_regras([("POST", r"/financeiro/cobrancas/\d+/modelos/\d+/previa$", "financeiro.cobrancas.ver"),
+                  ("GET", r"/financeiro/gestao$", "financeiro.titulos.ver")])
 
 router = APIRouter(prefix="/financeiro", tags=["financeiro"])
 
@@ -713,6 +715,72 @@ def dashboards(ctx: Ctx):
     faixas = lambda d: [f.__dict__ for f in dom.aging(abertos, h, d)]
     return {"caixa": _caixa_saida(op.calcular_caixa(ctx.db)), "aging_receber": faixas("receber"),
             "aging_pagar": faixas("pagar"), "hoje": h, "limites": [op.LIMITE_AGING, op.LIMITE_CAIXA]}
+
+
+LIMITE_FILA = 8
+
+
+@router.get("/gestao", response_model=GestaoFinanceiraOut)
+def gestao_financeira(ctx: Ctx):
+    """Gestão financeira: o que está aberto, o que pede decisão (vencido, rascunho da venda, pagamento sem aprovação)
+    e as promessas de pagamento em acompanhamento. Mesmo escopo do Hoje (perfil, "só meus registros")."""
+    h = hoje()
+    escopo = lambda q: _meus_titulos(ctx, q)  # noqa: E731
+    soma = lambda *cond: ctx.db.scalar(escopo(select(func.coalesce(func.sum(Titulo.saldo), 0)).where(*cond))) or dom.ZERO  # noqa: E731
+    vencidos = op.vencidos_a_receber(ctx.db, h, escopo)
+    rascunhos = list(ctx.db.scalars(escopo(select(Titulo).where(
+        Titulo.direcao == "receber", Titulo.status == "rascunho")).order_by(Titulo.vencimento, Titulo.id)))
+    ver_pagar = pode_ver_pagar(ctx)
+    sem_aprovacao = list(ctx.db.scalars(escopo(select(Titulo).where(
+        Titulo.direcao == "pagar", Titulo.status.in_((*dom.EM_ABERTO, "rascunho")),
+        or_(Titulo.aprovacao.is_(None), Titulo.aprovacao != "aprovado"))).order_by(Titulo.vencimento, Titulo.id))) \
+        if ver_pagar else []
+    empresas = op._nomes(ctx.db, Empresa, {t.empresa_id for t in (*vencidos, *rascunhos, *sem_aprovacao)})
+    nome = lambda t: empresas.get(t.empresa_id, "—")  # noqa: E731
+
+    decisoes = [{"tipo": "vencido", "titulo_id": t.id, "empresa_nome": nome(t), "descricao": t.descricao,
+                 "valor": t.saldo, "vencimento": t.vencimento, "acao": "Revisar recebível",
+                 "texto": f"Vencido há {(h - t.vencimento).days} dia(s). Conferir contato e combinar o próximo passo."}
+                for t in vencidos[:LIMITE_FILA]]
+    decisoes += [{"tipo": "rascunho", "titulo_id": t.id, "empresa_nome": nome(t), "descricao": t.descricao,
+                  "valor": t.valor_original, "vencimento": t.vencimento, "acao": "Revisar rascunho",
+                  "texto": "Recebível em rascunho vindo da venda. Revise antes de confirmar."}
+                 for t in rascunhos[:LIMITE_FILA]]
+    decisoes += [{"tipo": "aprovacao", "titulo_id": t.id, "empresa_nome": nome(t), "descricao": t.descricao,
+                  "valor": t.saldo if t.status != "rascunho" else t.valor_original, "vencimento": t.vencimento,
+                  "acao": "Conferir aprovação", "texto": "Pagamento com aprovação pendente."}
+                 for t in sem_aprovacao[:LIMITE_FILA]]
+
+    compromissos = None
+    if ctx.pode("financeiro.cobrancas.ver"):
+        q = select(Cobranca).join(Titulo, Titulo.id == Cobranca.titulo_id).where(Cobranca.situacao != "resolvida")
+        if ctx.somente_meus_registros():
+            q = q.where(or_(Cobranca.responsavel_id == ctx.usuario.id, Titulo.responsavel_id == ctx.usuario.id))
+        q = q.order_by(Cobranca.data_prometida.is_(None), Cobranca.data_prometida, Cobranca.proximo_contato.is_(None),
+                       Cobranca.proximo_contato, Cobranca.id.desc()).limit(LIMITE_FILA)
+        compromissos = op.cobrancas_para_saida(ctx.db, list(ctx.db.scalars(q)), h)
+
+    total_vencido = sum((t.saldo for t in vencidos), dom.ZERO)
+    return {
+        "hoje": h,
+        "recebiveis_abertos": {"valor": soma(Titulo.direcao == "receber", Titulo.status.in_(dom.EM_ABERTO)),
+                               "detalhe": "Saldos ainda não recebidos",
+                               "formula": "Σ saldo aberto dos títulos a receber aberto/parcial (rascunhos fora)"},
+        "vencidos": {"valor": total_vencido, "detalhe": f"{len(vencidos)} título(s) em atenção",
+                     "formula": "Σ saldo aberto a receber com vencimento antes de hoje"},
+        "vencidos_qtd": len(vencidos),
+        "pagamentos_pendentes": {"valor": soma(Titulo.direcao == "pagar", Titulo.status.in_(dom.EM_ABERTO)),
+                                 "detalhe": f"{len(sem_aprovacao)} aguardam aprovação",
+                                 "formula": "Σ saldo aberto dos títulos a pagar aberto/parcial"} if ver_pagar else None,
+        "aprovacoes_pendentes": len(sem_aprovacao) if ver_pagar else None,
+        "saldo_gerencial": {"valor": op.calcular_caixa(ctx.db).projecao.saldo_atual,
+                            "detalhe": "Saldo inicial e movimentos registrados",
+                            "formula": "Σ contas (saldo inicial + baixas não estornadas ± transferências)"}
+        if pode_ver_caixa(ctx) else None,
+        "decisoes": decisoes,
+        "compromissos": compromissos,
+        "limites": [op.LIMITE_OPERACAO, "A promessa de pagamento não baixa o saldo."],
+    }
 
 
 @router.get("/hoje", response_model=HojeOut)

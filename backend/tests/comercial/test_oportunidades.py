@@ -186,6 +186,20 @@ def test_ganha_nao_muda_valor_nem_reabre(client, marina, demo):
     assert r.status_code == 400
 
 
+def test_ganhar_torna_a_empresa_cliente(client, marina, demo):
+    op = oportunidade(demo, "Projeto de consultoria")
+    emp = demo.get(Empresa, op.empresa_id)
+    emp.papel_cliente, emp.papel_prospect, emp.papel_fornecedor = False, True, True
+    demo.commit()
+    r = client.post(f"{API}/oportunidades/{op.id}/ganhar", headers=marina, json={
+        "valor": "24000", "condicao": "Parcela única", "primeiro_vencimento": hoje().isoformat()})
+    assert r.status_code == 200, r.text
+    demo.refresh(emp)
+    assert emp.papel_cliente and not emp.papel_prospect and emp.papel_fornecedor  # fornecedor continua
+    aud = demo.scalars(select(Auditoria).where(Auditoria.acao == "empresa.alterar")).all()[-1]
+    assert "Cliente" in aud.descricao
+
+
 def test_detalhe_sem_permissao_financeira_nao_mostra_recebiveis(client, demo, marina):
     """Perfil de vendas sem financeiro.titulos.ver ganha a venda, mas no detalhe só vê QUANTOS recebíveis foram
     preparados — sem valor, saldo nem status (o financeiro pode ter recebido parte)."""

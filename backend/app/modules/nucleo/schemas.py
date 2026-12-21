@@ -338,12 +338,14 @@ class FornecedorSaida(_EnderecoSaida, _ReceitaSaida):
 # ------------------------------------------------------------------------------------------------- categoria
 class CategoriaCriar(Entrada):
     nome: str = Field(max_length=120)
+    codigo: str | None = Field(default=None, max_length=20)  # vazio = gerado sozinho
     natureza: Natureza
     superior_id: int | None = None
 
 
 class CategoriaAtualizar(Entrada):
     nome: str | None = Field(default=None, max_length=120)
+    codigo: str | None = Field(default=None, max_length=20)
     natureza: Natureza | None = None
     superior_id: int | None = None
     ativo: bool | None = None
@@ -352,6 +354,8 @@ class CategoriaAtualizar(Entrada):
 class CategoriaSaida(Saida):
     id: int
     nome: str
+    codigo: str | None = None
+    nivel: int = 0  # profundidade na árvore (0 = conta principal); só na lista
     natureza: str
     superior_id: int | None
     superior_nome: str | None = None

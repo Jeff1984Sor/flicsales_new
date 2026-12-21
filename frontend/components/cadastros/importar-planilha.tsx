@@ -34,7 +34,7 @@ const ROTULO: Record<ObjetoPlanilha, string> = {
   fornecedores: "Fornecedores",
   pessoas: "Pessoas e contatos",
   produtos: "Produtos e serviços",
-  categorias: "Categorias",
+  categorias: "Plano de contas",
   "centros-custo": "Centros de custo",
   contas: "Contas financeiras",
 };

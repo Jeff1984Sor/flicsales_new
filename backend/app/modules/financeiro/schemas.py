@@ -366,6 +366,31 @@ class FilaCobranca(Schema):
     em_contestacao: bool
 
 
+class DecisaoFinanceira(Schema):
+    tipo: str  # vencido | rascunho | aprovacao
+    titulo_id: int
+    empresa_nome: str
+    descricao: str
+    valor: Decimal
+    vencimento: date | None
+    texto: str
+    acao: str
+
+
+class GestaoFinanceiraOut(Schema):
+    """Financeiro › Gestão financeira: KPIs da carteira, fila de decisões e compromissos de cobrança."""
+    hoje: date
+    recebiveis_abertos: Indicador
+    vencidos: Indicador
+    vencidos_qtd: int
+    pagamentos_pendentes: Indicador | None  # None = perfil não vê contas a pagar
+    aprovacoes_pendentes: int | None
+    saldo_gerencial: Indicador | None  # None = perfil sem financeiro.caixa.ver
+    decisoes: list[DecisaoFinanceira]
+    compromissos: list[CobrancaOut] | None  # None = perfil sem financeiro.cobrancas.ver
+    limites: list[str]
+
+
 class HojeOut(Schema):
     hoje: date
     saldo_gerencial: Indicador | None  # None = perfil sem financeiro.caixa.ver (a tela esconde o KPI)

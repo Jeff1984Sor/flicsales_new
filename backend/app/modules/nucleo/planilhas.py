@@ -235,7 +235,7 @@ OBJETOS: dict[str, dict] = {
     "fornecedores": {"rotulo": "Fornecedores", "entidade": "empresa", "custom": None},
     "pessoas": {"rotulo": "Pessoas e contatos", "entidade": "pessoa", "custom": "pessoa"},
     "produtos": {"rotulo": "Produtos e serviços", "entidade": "produto", "custom": "produto"},
-    "categorias": {"rotulo": "Categorias", "entidade": "categoria", "custom": None},
+    "categorias": {"rotulo": "Plano de contas", "entidade": "categoria", "custom": None},
     "centros-custo": {"rotulo": "Centros de custo", "entidade": "centro_custo", "custom": None},
     "contas": {"rotulo": "Contas financeiras", "entidade": "conta_financeira", "custom": None},
 }

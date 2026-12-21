@@ -43,6 +43,7 @@ from app.domain import RegraViolada
 from app.domain import campos_padrao as dom_padrao
 from app.domain import campos_sugeridos as dom_sugeridos
 from app.domain import listas as dom_listas
+from app.domain import plano_contas as plano
 from app.domain import qualidade as dom_q
 from app.domain.cadastro import (
     CAMPOS_ENDERECO,
@@ -815,7 +816,33 @@ def _validar_categoria(ctx: Ctx, c: Categoria | None, dados: dict) -> dict:
         q = q.where(Categoria.id != c.id)
     if ctx.db.scalar(q):
         raise RegraViolada("Já existe categoria com este nome neste nível.")
+    _validar_codigo_conta(ctx, c, dados, superior_id)
     return dados
+
+
+def _validar_codigo_conta(ctx: Ctx, c: Categoria | None, dados: dict, superior_id: int | None) -> None:
+    """Código do plano de contas: informado → confere formato, unicidade e prefixo da superior; trocou a superior
+    sem informar código → gera o próximo do novo nível; conta nova sem código → gerado no flush (models)."""
+    mudou_superior = c is not None and "superior_id" in dados and superior_id != c.superior_id
+    if "codigo" in dados:
+        dados["codigo"] = plano.normalizar_codigo(dados["codigo"])
+    if dados.get("codigo") is None and not mudou_superior:
+        if c is not None and "codigo" in dados and c.codigo:
+            dados.pop("codigo")  # apagar o código não vale: fica o atual
+        return
+    sup = ctx.db.get(Categoria, superior_id) if superior_id else None
+    if sup is not None and not sup.codigo:
+        raise RegraViolada("A conta superior ainda não tem código. Defina o código dela antes.")
+    q = select(Categoria.codigo).where(Categoria.codigo.is_not(None))
+    if c is not None:
+        q = q.where(Categoria.id != c.id)
+    outros = set(ctx.db.scalars(q))
+    if dados.get("codigo") is None:
+        dados["codigo"] = plano.proximo_codigo(sup.codigo if sup else None, outros)
+    plano.validar_codigo(dados["codigo"], sup.codigo if sup else None, outros)
+    if c is not None and c.codigo and dados["codigo"] != c.codigo and ctx.db.scalar(
+            select(Categoria.id).where(Categoria.superior_id == c.id).limit(1)):
+        raise RegraViolada("Conta com subcontas: o código não muda (as subcontas dependem dele).")
 
 
 @router.get("/categorias", response_model=list[CategoriaSaida])
@@ -825,9 +852,11 @@ def listar_categorias(ctx: Ctx, q: str | None = None, natureza: Literal["receita
     if natureza:
         consulta = consulta.where(Categoria.natureza == natureza)
     if q and q.strip():
-        consulta = consulta.where(Categoria.nome.ilike(f"%{q.strip()}%"))
-    cats = ctx.db.scalars(consulta.order_by(Categoria.natureza.desc(), Categoria.nome)).all()
-    return [_categoria_saida(ctx, c) for c in cats]
+        termo = f"%{q.strip()}%"
+        consulta = consulta.where(or_(Categoria.nome.ilike(termo), Categoria.codigo.ilike(termo)))
+    cats = {c.id: c for c in ctx.db.scalars(consulta)}
+    arvore = plano.ordenar_em_arvore([plano.NoConta(c.id, c.nome, c.codigo, c.superior_id) for c in cats.values()])
+    return [_categoria_saida(ctx, cats[no.id]).model_copy(update={"nivel": nivel}) for no, nivel in arvore]
 
 
 @router.post("/categorias", response_model=CategoriaSaida, status_code=201)

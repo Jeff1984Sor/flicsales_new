@@ -464,6 +464,7 @@ export function TelaFornecedores({ idInicial = null }: { idInicial?: number | nu
 // ================================================================================================= categorias
 interface FormCategoria {
   nome: string;
+  codigo: string;
   natureza: Natureza;
   superior_id: number | null;
   ativo: boolean;
@@ -478,7 +479,7 @@ export function DrawerCategoria({ aberto, onFechar, id }: { aberto: boolean; onF
     <Drawer
       aberto={aberto}
       onFechar={onFechar}
-      titulo={id == null ? "Novo registro · Categorias" : `Editar · ${r?.nome ?? "…"}`}
+      titulo={id == null ? "Novo registro · Plano de contas" : `Editar · ${r?.nome ?? "…"}`}
       rodape={pronto && podeEditar ? <RodapeFormulario formId={formId} rotulo="Salvar registro" salvando={salvar.isPending} onCancelar={onFechar} /> : undefined}
     >
       {pronto && <FormularioCategoria key={`${id}-${r?.id}`} r={r} formId={formId} desabilitado={!podeEditar} onEnviar={enviar} />}
@@ -488,7 +489,7 @@ export function DrawerCategoria({ aberto, onFechar, id }: { aberto: boolean; onF
 }
 
 function FormularioCategoria({ r, formId, desabilitado, onEnviar }: { r?: Categoria; formId: string; desabilitado?: boolean; onEnviar: (i: FormCategoria, a: FormCategoria) => void }) {
-  const inicial: FormCategoria = { nome: txt(r?.nome), natureza: r?.natureza ?? "receita", superior_id: r?.superior_id ?? null, ativo: r?.ativo ?? true };
+  const inicial: FormCategoria = { nome: txt(r?.nome), codigo: txt(r?.codigo), natureza: r?.natureza ?? "receita", superior_id: r?.superior_id ?? null, ativo: r?.ativo ?? true };
   const [f, setF] = useState(inicial);
   const set = <K extends keyof FormCategoria>(k: K, v: FormCategoria[K]) => setF((x) => ({ ...x, [k]: v }));
   return (
@@ -512,14 +513,17 @@ function FormularioCategoria({ r, formId, desabilitado, onEnviar }: { r?: Catego
       <Field label="Nome" obrigatorio>
         <Input className="h-9" value={f.nome} required autoFocus={!r} disabled={desabilitado} onChange={(e) => set("nome", e.target.value)} />
       </Field>
+      <Field label="Código" dica="Vazio = o próximo do nível (ex.: 3.1 abaixo da conta 3).">
+        <Input className="h-9 font-mono" value={f.codigo} placeholder="automático" disabled={desabilitado} onChange={(e) => set("codigo", e.target.value)} />
+      </Field>
       <Field label="Natureza" obrigatorio>
         <NativeSelect value={f.natureza} disabled={desabilitado} onChange={(e) => setF((x) => ({ ...x, natureza: e.target.value as Natureza, superior_id: null }))}>
           <option value="receita">Receita</option>
           <option value="despesa">Despesa</option>
         </NativeSelect>
       </Field>
-      <Field label="Categoria superior" dica="Opcional. Mesma natureza.">
-        <SeletorCategoria natureza={f.natureza} valor={f.superior_id} onChange={(v) => set("superior_id", v)} disabled={desabilitado} vazio="Nenhuma (categoria principal)" />
+      <Field label="Conta superior" dica="Opcional. Mesma natureza.">
+        <SeletorCategoria natureza={f.natureza} valor={f.superior_id} onChange={(v) => set("superior_id", v)} disabled={desabilitado} vazio="Nenhuma (conta principal)" />
       </Field>
       {r && (
         <Field label="Ativo">
@@ -544,7 +548,7 @@ export function TelaCategorias({ idInicial = null }: { idInicial?: number | null
   return (
     <>
       <Lista<Categoria>
-        titulo="Categorias"
+        titulo="Plano de contas"
         importar="categorias"
         descricao={DESC}
         podeEditar={pode(PERM)}
@@ -568,17 +572,29 @@ export function TelaCategorias({ idInicial = null }: { idInicial?: number | null
           </div>
         }
         colunas={[
-          { id: "nome", titulo: "Nome", celula: (c) => <><strong className="text-[13px]">{c.nome}</strong> {inativo(c.ativo)}</> },
+          { id: "cod", titulo: "Código", celula: (c) => <span className="font-mono text-[13px]">{c.codigo ?? "—"}</span> },
+          {
+            id: "nome",
+            titulo: "Conta",
+            celula: (c) => (
+              <span className="flex items-center gap-1.5" style={{ paddingLeft: `${(c.nivel ?? 0) * 22}px` }}>
+                {(c.nivel ?? 0) > 0 && <span className="text-muted" aria-hidden>└</span>}
+                {(c.nivel ?? 0) === 0 ? <strong className="text-[13px]">{c.nome}</strong> : <span className="text-[13px]">{c.nome}</span>}
+                {inativo(c.ativo)}
+              </span>
+            ),
+          },
           { id: "nat", titulo: "Natureza", celula: (c) => <Etiqueta tom={c.natureza === "receita" ? "green" : "amber"}>{ROTULO_NATUREZA[c.natureza]}</Etiqueta> },
-          { id: "sup", titulo: "Categoria superior", celula: (c) => c.superior_nome ?? "—" },
+          { id: "sup", titulo: "Conta superior", celula: (c) => c.superior_nome ?? "—" },
           { id: "ativo", titulo: "Ativo", celula: (c) => (c.ativo ? "Sim" : "Não") },
         ]}
         exportar={{
-          nome: "categorias",
+          nome: "plano-de-contas",
           colunas: [
+            { titulo: "Código", valor: (c) => c.codigo },
             { titulo: "Nome", valor: (c) => c.nome },
             { titulo: "Natureza", valor: (c) => ROTULO_NATUREZA[c.natureza] },
-            { titulo: "Categoria superior", valor: (c) => c.superior_nome },
+            { titulo: "Conta superior", valor: (c) => c.superior_nome },
             { titulo: "Ativo", valor: (c) => (c.ativo ? "Sim" : "Não") },
           ],
         }}

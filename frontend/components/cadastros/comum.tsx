@@ -122,7 +122,7 @@ export function SeletorCategoria({ natureza, ...p }: SeletorBase & { natureza?: 
     <SelectDeOpcoes
       {...p}
       carregando={isPending}
-      opcoes={(data ?? []).map((c) => ({ id: c.id, rotulo: c.superior_nome ? `${c.superior_nome} › ${c.nome}` : c.nome }))}
+      opcoes={(data ?? []).map((c) => ({ id: c.id, rotulo: `${"\u00a0\u00a0".repeat(c.nivel ?? 0)}${c.codigo ? `${c.codigo} · ` : ""}${c.nome}` }))}
     />
   );
 }

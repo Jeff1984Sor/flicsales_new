@@ -28,9 +28,10 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     event,
+    select,
 )
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.core.db import Base, Timestamped, UtcDateTime, agora
 from app.domain import contatos
@@ -196,9 +197,30 @@ class Categoria(Base, Timestamped):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     nome: Mapped[str] = mapped_column(String(120))
+    codigo: Mapped[str | None] = mapped_column(String(20), unique=True)  # 1, 1.1, 1.1.2 (app.domain.plano_contas)
     natureza: Mapped[str] = mapped_column(String(10))  # receita | despesa
     superior_id: Mapped[int | None] = mapped_column(ForeignKey("categoria.id"), index=True)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+
+@event.listens_for(Session, "before_flush")
+def _codigo_do_plano(session: Session, _ctx, _inst) -> None:
+    """Conta nova sem código ganha o próximo do nível (1, 1.1…): vale para tela, planilha e seed."""
+    novas = [c for c in session.new if isinstance(c, Categoria) and not c.codigo]
+    if not novas:
+        return
+    from app.domain.plano_contas import proximo_codigo
+
+    with session.no_autoflush:
+        usados = set(session.scalars(select(Categoria.codigo).where(Categoria.codigo.is_not(None))))
+        usados |= {c.codigo for c in session.new if isinstance(c, Categoria) and c.codigo}
+        for c in novas:
+            sup = session.get(Categoria, c.superior_id) if c.superior_id else None
+            if sup is not None and not sup.codigo:  # superior antiga sem código: numera ela antes
+                sup.codigo = proximo_codigo(None, usados)
+                usados.add(sup.codigo)
+            c.codigo = proximo_codigo(sup.codigo if sup else None, usados)
+            usados.add(c.codigo)
 
 
 class CentroCusto(Base, Timestamped):

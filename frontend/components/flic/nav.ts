@@ -166,10 +166,10 @@ export const MODULOS: Modulo[] = [
         itens: [
           { label: "Empresas e clientes", href: "/financeiro/empresas", icone: Building2, recurso: "nucleo.cadastros" },
           { label: "Fornecedores", href: "/financeiro/fornecedores", icone: Truck, recurso: "financeiro.cadastros" },
-          { label: "Categorias", href: "/financeiro/categorias", icone: FolderTree, recurso: "financeiro.cadastros" },
+          { label: "Plano de contas", href: "/financeiro/categorias", icone: FolderTree, recurso: "financeiro.cadastros" },
           { label: "Centros de custo", href: "/financeiro/centros-custo", icone: LayoutGrid, recurso: "financeiro.cadastros" },
           { label: "Contas financeiras", href: "/financeiro/contas", icone: Landmark, recurso: "financeiro.cadastros" },
-          { label: "Gestão financeira", href: "/financeiro/gestao", icone: CircleDollarSign, recurso: "financeiro.cadastros" },
+          { label: "Gestão financeira", href: "/financeiro/gestao", icone: CircleDollarSign, recurso: "financeiro.titulos" },
           CHAT_INTERNO,
         ],
       },
