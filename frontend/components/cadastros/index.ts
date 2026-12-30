@@ -79,5 +79,6 @@ export {
   TelaCategorias,
   TelaCentrosCusto,
   TelaContas,
+  ContasDoCaixa,
   TelaFornecedores,
 } from "./telas-financeiras";

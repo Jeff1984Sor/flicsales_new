@@ -52,6 +52,11 @@ export default function FinanceiroBaixasPage() {
   const colunas: Coluna<Baixa>[] = [
     { id: "data", titulo: "Data", celula: (b) => <span className="num">{data(b.data)}</span> },
     {
+      id: "tipo",
+      titulo: "Tipo",
+      celula: (b) => <Etiqueta tom={b.direcao === "receber" ? "azul" : "neutra"}>{b.direcao === "receber" ? "Contas a receber" : "Contas a pagar"}</Etiqueta>,
+    },
+    {
       id: "contra",
       titulo: "Contraparte",
       celula: (b) => (
@@ -139,7 +144,7 @@ export default function FinanceiroBaixasPage() {
           colunas: [
             { titulo: "Data", valor: (b) => data(b.data) },
             { titulo: "Contraparte", valor: (b) => b.empresa_nome },
-            { titulo: "Tipo", valor: (b) => (b.direcao === "receber" ? "Recebimento" : "Pagamento") },
+            { titulo: "Tipo", valor: (b) => (b.direcao === "receber" ? "Contas a receber" : "Contas a pagar") },
             { titulo: "Título", valor: (b) => b.titulo_descricao },
             { titulo: "Valor", valor: (b) => b.valor.replace(".", ",") },
             { titulo: "Conta", valor: (b) => b.conta_nome },

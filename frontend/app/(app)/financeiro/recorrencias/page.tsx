@@ -47,10 +47,15 @@ export default function FinanceiroRecorrenciasPage() {
         <>
           <strong>{r.descricao}</strong>
           <p className="text-muted">
-            {r.empresa_nome} · {r.direcao === "receber" ? "A receber" : "A pagar"}
+            {r.empresa_nome}
           </p>
         </>
       ),
+    },
+    {
+      id: "tipo",
+      titulo: "Tipo",
+      celula: (r) => <Etiqueta tom={r.direcao === "receber" ? "azul" : "neutra"}>{r.direcao === "receber" ? "Contas a receber" : "Contas a pagar"}</Etiqueta>,
     },
     { id: "valor", titulo: "Valor por ciclo", alinhar: "direita", celula: (r) => <Dinheiro valor={r.valor_ciclo} /> },
     {
@@ -135,7 +140,7 @@ export default function FinanceiroRecorrenciasPage() {
           linhas: lista.data ?? [],
           colunas: [
             { titulo: "Descrição", valor: (r) => r.descricao },
-            { titulo: "Natureza", valor: (r) => (r.direcao === "receber" ? "A receber" : "A pagar") },
+            { titulo: "Tipo", valor: (r) => (r.direcao === "receber" ? "Contas a receber" : "Contas a pagar") },
             { titulo: "Cliente / fornecedor", valor: (r) => r.empresa_nome },
             { titulo: "Valor por ciclo", valor: (r) => r.valor_ciclo.replace(".", ",") },
             { titulo: "Frequência", valor: (r) => ROTULO_FREQUENCIA[r.frequencia] },

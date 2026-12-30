@@ -11,7 +11,7 @@
  * o de fornecedor também tem "Buscar CNPJ" (preenche também o endereço vazio), endereço com busca de CEP e, já
  * cadastrado, "Dados da Receita", quadro societário e anexos.
  */
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderTree, Landmark, LayoutGrid, Truck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -791,6 +791,68 @@ function FormularioConta({ r, formId, desabilitado, onEnviar }: { r?: ContaFinan
         </Field>
       )}
     </form>
+  );
+}
+
+/** Contas financeiras dentro do Caixa (a tela própria saiu em 30/12/2026): filtros, exportar, saldo atual vindo do
+ *  caixa e o mesmo drawer de cadastro (criar, editar, inativar, anexos). Importar e "+ Nova conta" ficam no
+ *  cabeçalho do Caixa, que controla `novo`. */
+export function ContasDoCaixa({
+  saldos,
+  idInicial = null,
+  novo,
+  onFecharNovo,
+}: {
+  saldos?: Record<number, string>;
+  idInicial?: number | null;
+  novo: boolean;
+  onFecharNovo: () => void;
+}) {
+  const qc = useQueryClient();
+  const [q, setQ] = useState("");
+  const [situacao, setSituacao] = useState<Situacao>("ativos");
+  const [aberto, setAberto] = useState<number | null>(idInicial);
+  const { data, isPending } = useQuery({
+    queryKey: ["nucleo", "contas", "lista", q, situacao],
+    queryFn: () => api.get<ContaFinanceira[]>("/nucleo/contas", { q, situacao }),
+  });
+  const atualizarCaixa = () => void qc.invalidateQueries({ queryKey: ["financeiro"] });
+  return (
+    <>
+      <h2 className="mt-2 mb-3 text-[15px] font-semibold">Contas financeiras</h2>
+      <BarraFiltros
+        busca={{ valor: q, onChange: setQ, placeholder: "Filtrar contas" }}
+        chips={{ opcoes: CHIPS_SITUACAO, valor: situacao, onChange: (v) => setSituacao(v as Situacao) }}
+        exportar={{
+          nome: "contas-financeiras",
+          linhas: data ?? [],
+          colunas: [
+            { titulo: "Nome da conta", valor: (c) => c.nome },
+            { titulo: "Instituição", valor: (c) => c.instituicao },
+            { titulo: "Saldo inicial", valor: (c) => c.saldo_inicial },
+            { titulo: "Data-base", valor: (c) => fmtData(c.data_base) },
+            { titulo: "Saldo atual", valor: (c) => saldos?.[c.id] ?? "" },
+            { titulo: "Ativo", valor: (c) => (c.ativo ? "Sim" : "Não") },
+          ],
+        }}
+      />
+      <DataTable<ContaFinanceira>
+        colunas={[
+          { id: "nome", titulo: "Conta", celula: (c) => <><strong className="text-[13px]">{c.nome}</strong> {inativo(c.ativo)}{c.instituicao && <p className="text-muted">{c.instituicao}</p>}</> },
+          { id: "saldo", titulo: "Saldo inicial", alinhar: "direita", celula: (c) => <Dinheiro valor={c.saldo_inicial} /> },
+          { id: "base", titulo: "Data-base", celula: (c) => <span className="num">{fmtData(c.data_base)}</span> },
+          { id: "atual", titulo: "Saldo atual", alinhar: "direita", celula: (c) => (saldos?.[c.id] != null ? <Dinheiro valor={saldos[c.id]} className="font-semibold" /> : "—") },
+          { id: "mov", titulo: "Movimento", celula: (c) => (c.tem_movimento ? <Etiqueta tom="azul">Com movimentos</Etiqueta> : <span className="text-muted">Sem movimentos</span>) },
+        ]}
+        linhas={data}
+        chave={(c) => c.id}
+        onLinha={(c) => setAberto(c.id)}
+        carregando={isPending}
+        vazio={{ icone: Landmark, titulo: "Nenhuma conta financeira.", descricao: "Use “+ Nova conta” para começar." }}
+      />
+      <DrawerConta aberto={novo} onFechar={() => { onFecharNovo(); atualizarCaixa(); }} id={null} />
+      <DrawerConta aberto={aberto != null} onFechar={() => { setAberto(null); atualizarCaixa(); }} id={aberto} />
+    </>
   );
 }
 

@@ -25,7 +25,7 @@ const COLUNAS: Coluna<ContaSaldo>[] = [
   { id: "atual", titulo: "Saldo atual", alinhar: "direita", celula: (c) => <Dinheiro valor={c.saldo_atual} className="font-semibold" /> },
 ];
 
-export function VisaoCaixa({ caixa, carregando }: { caixa: Caixa | undefined; carregando?: boolean }) {
+export function VisaoCaixa({ caixa, carregando, semContas, children }: { caixa: Caixa | undefined; carregando?: boolean; semContas?: boolean; children?: React.ReactNode }) {
   const k = (r: "saldo_gerencial" | "entradas_abertas" | "saidas_abertas" | "saldo_apos_titulos", rotulo: string) => (
     <KpiCard
       rotulo={rotulo}
@@ -43,13 +43,16 @@ export function VisaoCaixa({ caixa, carregando }: { caixa: Caixa | undefined; ca
         {k("saidas_abertas", "Saídas abertas")}
         {k("saldo_apos_titulos", "Saldo após títulos")}
       </Metricas>
-      <DataTable
-        colunas={COLUNAS}
-        linhas={caixa?.contas}
-        chave={(c) => c.id}
-        carregando={carregando}
-        vazio={{ titulo: "Nenhuma conta financeira.", descricao: "Cadastre contas em Contas financeiras para acompanhar o saldo." }}
-      />
+      {/* no Caixa as contas vêm completas (cadastro + saldo) por `children`; no Dashboards, só a tabela de saldos */}
+      {semContas ? children : (
+        <DataTable
+          colunas={COLUNAS}
+          linhas={caixa?.contas}
+          chave={(c) => c.id}
+          carregando={carregando}
+          vazio={{ titulo: "Nenhuma conta financeira.", descricao: "Cadastre contas no Caixa para acompanhar o saldo." }}
+        />
+      )}
       {caixa?.limites.map((l) => (
         <Limite key={l}>{l}</Limite>
       ))}

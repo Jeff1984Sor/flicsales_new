@@ -14,7 +14,6 @@
  * Regra de convivência: cada módulo altera SÓ as linhas do seu módulo.
  */
 import {
-  ArrowLeftRight,
   BookOpenCheck,
   Bot,
   Boxes,
@@ -33,7 +32,6 @@ import {
   History,
   Inbox,
   Kanban,
-  Landmark,
   LayoutGrid,
   ListChecks,
   ListTree,
@@ -161,7 +159,6 @@ export const MODULOS: Modulo[] = [
         titulo: "Controle",
         itens: [
           { label: "Baixas e estornos", href: "/financeiro/baixas", icone: RotateCcw, recurso: "financeiro.baixas" },
-          { label: "Transferências", href: "/financeiro/transferencias", icone: ArrowLeftRight, recurso: "financeiro.caixa" },
           { label: "Dashboards", href: "/financeiro/dashboards", icone: ChartNoAxesCombined, recurso: "financeiro.caixa" },
         ],
       },
@@ -172,7 +169,6 @@ export const MODULOS: Modulo[] = [
           { label: "Fornecedores", href: "/financeiro/fornecedores", icone: Truck, recurso: "financeiro.cadastros" },
           { label: "Plano de contas", href: "/financeiro/categorias", icone: FolderTree, recurso: "financeiro.cadastros" },
           { label: "Centros de custo", href: "/financeiro/centros-custo", icone: LayoutGrid, recurso: "financeiro.cadastros" },
-          { label: "Contas financeiras", href: "/financeiro/contas", icone: Landmark, recurso: "financeiro.cadastros" },
           CHAT_INTERNO,
         ],
       },
