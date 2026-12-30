@@ -141,15 +141,21 @@ export const MODULOS: Modulo[] = [
     inicio: "/financeiro",
     grupos: [
       {
-        titulo: "Operação",
+        titulo: "Trabalho",
         itens: [
           { label: "Hoje", href: "/financeiro", icone: Sun, recurso: "financeiro.titulos", exato: true },
           { label: "Tarefas", href: "/financeiro/tarefas", icone: ListChecks, recurso: "financeiro.titulos" },
           { label: "A receber", href: "/financeiro/receber", icone: ReceiptText, recurso: "financeiro.titulos" },
           { label: "A pagar", href: "/financeiro/pagar", icone: HandCoins, recurso: "financeiro.aprovacoes" },
+        ],
+      },
+      {
+        titulo: "Gestão",
+        itens: [
+          { label: "Caixa", href: "/financeiro/caixa", icone: Wallet, recurso: "financeiro.caixa" },
           { label: "Cobranças e acordos", href: "/financeiro/cobrancas", icone: ClipboardList, recurso: "financeiro.cobrancas" },
           { label: "Recorrências", href: "/financeiro/recorrencias", icone: Repeat, recurso: "financeiro.recorrencias" },
-          { label: "Caixa", href: "/financeiro/caixa", icone: Wallet, recurso: "financeiro.caixa" },
+          { label: "Gestão financeira", href: "/financeiro/gestao", icone: CircleDollarSign, recurso: "financeiro.titulos" },
         ],
       },
       {
@@ -169,7 +175,6 @@ export const MODULOS: Modulo[] = [
           { label: "Plano de contas", href: "/financeiro/categorias", icone: FolderTree, recurso: "financeiro.cadastros" },
           { label: "Centros de custo", href: "/financeiro/centros-custo", icone: LayoutGrid, recurso: "financeiro.cadastros" },
           { label: "Contas financeiras", href: "/financeiro/contas", icone: Landmark, recurso: "financeiro.cadastros" },
-          { label: "Gestão financeira", href: "/financeiro/gestao", icone: CircleDollarSign, recurso: "financeiro.titulos" },
           CHAT_INTERNO,
         ],
       },
