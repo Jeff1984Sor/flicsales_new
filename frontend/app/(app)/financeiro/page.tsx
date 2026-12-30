@@ -47,7 +47,7 @@ export default function FinanceiroHojePage() {
     ...(pode("financeiro.caixa.editar") ? [{ rotulo: "+ Transferência", onClick: () => setTransferir(true) }] : []),
   ];
   const comandos: [string, string, string][] = [
-    ["Conferir aprovações", "/financeiro/aprovacoes", "financeiro.aprovacoes"],
+    ["A pagar", "/financeiro/pagar", "financeiro.aprovacoes"],
     ["Ver caixa", "/financeiro/caixa", "financeiro.caixa"],
     ["Baixas e estornos", "/financeiro/baixas", "financeiro.baixas"],
     ["Cobranças e acordos", "/financeiro/cobrancas", "financeiro.cobrancas"],
@@ -57,7 +57,7 @@ export default function FinanceiroHojePage() {
   const leitura = h?.leitura;
   return (
     <>
-      <PageHeader titulo="Sua operação financeira, em um só lugar." descricao="Priorize cobranças, aprovações e próximos vencimentos." />
+      <PageHeader titulo="Sua operação financeira, em um só lugar." descricao="Priorize cobranças, pagamentos e próximos vencimentos." />
       <AcessoRapido itens={rapido} />
 
       {isPending || !leitura ? (
@@ -81,7 +81,7 @@ export default function FinanceiroHojePage() {
       )}
 
       <Metricas>
-        {/* o servidor só manda saldo/aprovações/recorrências a quem tem permissão (null = esconde o KPI) */}
+        {/* o servidor só manda saldo/a pagar/recorrências a quem tem permissão (null = esconde o KPI) */}
         {(isPending || h?.saldo_gerencial) && (
           <KpiCard
             rotulo="Saldo gerencial"
@@ -99,8 +99,14 @@ export default function FinanceiroHojePage() {
           tom={h && h.recebiveis_vencidos_qtd > 0 ? "atencao" : "padrao"}
           carregando={isPending}
         />
-        {(isPending || h?.aprovacoes_pendentes != null) && (
-          <KpiCard rotulo="Aprovações pendentes" valor={numero(h?.aprovacoes_pendentes)} detalhe="Contas a pagar" carregando={isPending} />
+        {(isPending || h?.pagar_em_aberto) && (
+          <KpiCard
+            rotulo="A pagar em aberto"
+            valor={<Dinheiro valor={h?.pagar_em_aberto?.valor} />}
+            detalhe={h?.pagar_em_aberto?.detalhe}
+            formula={h?.pagar_em_aberto?.formula}
+            carregando={isPending}
+          />
         )}
         {(isPending || h?.recorrencias_ativas != null) && (
           <KpiCard rotulo="Recorrências ativas" valor={numero(h?.recorrencias_ativas)} detalhe="Geração por competência" carregando={isPending} />

@@ -12,7 +12,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import type {
-  Aprovacao,
   Canal,
   EstadoTitulo,
   Forma,
@@ -67,9 +66,6 @@ export function EtiquetaEstado({ estado }: { estado: EstadoTitulo }) {
   return <Etiqueta tom={TOM_ESTADO[estado]}>{ROTULO_ESTADO[estado]}</Etiqueta>;
 }
 
-export function EtiquetaAprovacao({ aprovacao }: { aprovacao: Aprovacao | null }) {
-  return aprovacao === "aprovado" ? <Etiqueta tom="green">Aprovado</Etiqueta> : <Etiqueta tom="amber">Pendente</Etiqueta>;
-}
 
 /** Prefixo de todas as consultas do Financeiro: mutações invalidam tudo de uma vez (listas, caixa, hoje…). */
 export const CHAVE = "financeiro";

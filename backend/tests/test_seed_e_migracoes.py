@@ -52,7 +52,7 @@ def test_seed_bate_com_o_caixa_do_prototipo(db):
     assert (p.saldo_atual, p.entradas_abertas, p.saidas_abertas, p.saldo_projetado) == (
         D("25000.00"), D("19300.00"), D("7200.00"), D("37100.00"))
     pagar = {t.descricao: t.aprovacao for t in db.scalars(select(Titulo).where(Titulo.direcao == "pagar"))}
-    assert pagar == {"Aluguel": "pendente", "Serviços de tecnologia": "aprovado"}
+    assert pagar == {"Aluguel": None, "Serviços de tecnologia": "aprovado"}  # sem aprovação desde 30/12/2026
 
 
 def test_seed_usa_datas_relativas_e_so_ponto_norte_vence(db):

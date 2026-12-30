@@ -2,7 +2,7 @@
 
 /**
  * FormTitulo — drawer "Novo/Editar título a receber|a pagar" (protótipo `titleForm/saveTitle`).
- * Campos na ordem do protótipo; aprovação só no a pagar (mudar exige a alçada `financeiro.aprovacoes.editar`).
+ * Campos na ordem do protótipo; contas a pagar não passam por aprovação (decisão de 30/12/2026).
  */
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { hojeISO } from "@/lib/format";
-import type { Aprovacao, Direcao, Forma, Titulo, TituloIn } from "@/lib/tipos-financeiro";
+import type { Direcao, Forma, Titulo, TituloIn } from "@/lib/tipos-financeiro";
 
 import {
   Campo,
@@ -53,7 +53,7 @@ export function FormTitulo({
 }
 
 function Corpo({ direcao, titulo, onFechar, onSalvo }: { direcao: Direcao; titulo: Titulo | null; onFechar: () => void; onSalvo?: (t: Titulo) => void }) {
-  const { usuario, pode } = useAuth();
+  const { usuario } = useAuth();
   const opcoes = useOpcoes();
   const usuarios = useUsuarios();
   const invalidar = useInvalidarFinanceiro();
@@ -71,7 +71,6 @@ function Corpo({ direcao, titulo, onFechar, onSalvo }: { direcao: Direcao; titul
     forma: (titulo?.forma ?? "") as Forma | "",
     responsavel_id: titulo ? String(titulo.responsavel_id) : usuario ? String(usuario.id) : "",
     observacoes: titulo?.observacoes ?? "",
-    aprovacao: (titulo?.aprovacao ?? "pendente") as Aprovacao,
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
@@ -93,12 +92,9 @@ function Corpo({ direcao, titulo, onFechar, onSalvo }: { direcao: Direcao; titul
         responsavel_id: Number(f.responsavel_id),
         observacoes: textoOuNulo(f.observacoes),
       };
-      if (direcao === "pagar") corpo.aprovacao = f.aprovacao;
       if (!titulo) return api.post<Titulo>("/financeiro/titulos", corpo);
       const { direcao: _d, ...resto } = corpo;
       void _d;
-      // só o que mudou de aprovação vai (mudar aprovação exige alçada)
-      if (direcao === "pagar" && f.aprovacao === titulo.aprovacao) delete resto.aprovacao;
       return api.patch<Titulo>(`/financeiro/titulos/${titulo.id}`, resto);
     },
     onSuccess: (t) => {
@@ -162,20 +158,9 @@ function Corpo({ direcao, titulo, onFechar, onSalvo }: { direcao: Direcao; titul
       <Campo rotulo="Observações">
         <TextoLongo value={f.observacoes} onChange={(e) => set("observacoes", e.target.value)} />
       </Campo>
-      {direcao === "pagar" && (
-        <Campo rotulo="Aprovação" dica={pode("financeiro.aprovacoes.editar") ? undefined : "Aprovar exige alçada (perfil Gestor)."}>
-          <Escolha
-            valor={f.aprovacao}
-            onChange={(v) => set("aprovacao", v as Aprovacao)}
-            opcoes={[
-              { valor: "pendente", rotulo: "Pendente" },
-              { valor: "aprovado", rotulo: "Aprovado" },
-            ]}
-            vazio={false}
-          />
-        </Campo>
-      )}
-      <Limite>Títulos com baixa exigem estorno antes de alterar valor. Pagamentos são registros gerenciais.</Limite>
+      <Limite>
+        {direcao === "pagar" ? "A conta a pagar nasce pendente e é aprovada na tela Aprovações. " : ""}Títulos com baixa exigem estorno antes de alterar valor. Pagamentos são registros gerenciais.
+      </Limite>
       <Button type="submit" className="mt-4" disabled={salvar.isPending}>
         Salvar título
       </Button>

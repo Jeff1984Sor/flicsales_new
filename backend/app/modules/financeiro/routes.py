@@ -196,8 +196,7 @@ def _aplicar_aprovacao(ctx: Ctx, t: Titulo, nova: str | None) -> None:
     if t.direcao != "pagar":
         t.aprovacao = None
         return
-    nova = nova or "pendente"
-    if nova == t.aprovacao:
+    if nova is None or nova == t.aprovacao:  # sem aprovação desde 30/12/2026: só muda se pedirem explicitamente
         return
     if nova == "aprovado" or t.aprovacao == "aprovado":
         ctx.exigir(APROVAR)  # alçada: só quem aprova muda a aprovação
@@ -722,7 +721,7 @@ LIMITE_FILA = 8
 
 @router.get("/gestao", response_model=GestaoFinanceiraOut)
 def gestao_financeira(ctx: Ctx):
-    """Gestão financeira: o que está aberto, o que pede decisão (vencido, rascunho da venda, pagamento sem aprovação)
+    """Gestão financeira: o que está aberto, o que pede decisão (recebível vencido, rascunho da venda)
     e as promessas de pagamento em acompanhamento. Mesmo escopo do Hoje (perfil, "só meus registros")."""
     h = hoje()
     escopo = lambda q: _meus_titulos(ctx, q)  # noqa: E731
@@ -731,11 +730,9 @@ def gestao_financeira(ctx: Ctx):
     rascunhos = list(ctx.db.scalars(escopo(select(Titulo).where(
         Titulo.direcao == "receber", Titulo.status == "rascunho")).order_by(Titulo.vencimento, Titulo.id)))
     ver_pagar = pode_ver_pagar(ctx)
-    sem_aprovacao = list(ctx.db.scalars(escopo(select(Titulo).where(
-        Titulo.direcao == "pagar", Titulo.status.in_((*dom.EM_ABERTO, "rascunho")),
-        or_(Titulo.aprovacao.is_(None), Titulo.aprovacao != "aprovado"))).order_by(Titulo.vencimento, Titulo.id))) \
-        if ver_pagar else []
-    empresas = op._nomes(ctx.db, Empresa, {t.empresa_id for t in (*vencidos, *rascunhos, *sem_aprovacao)})
+    pagar_abertos = ctx.db.scalar(escopo(select(func.count(Titulo.id)).where(
+        Titulo.direcao == "pagar", Titulo.status.in_(dom.EM_ABERTO)))) or 0 if ver_pagar else 0
+    empresas = op._nomes(ctx.db, Empresa, {t.empresa_id for t in (*vencidos, *rascunhos)})
     nome = lambda t: empresas.get(t.empresa_id, "—")  # noqa: E731
 
     decisoes = [{"tipo": "vencido", "titulo_id": t.id, "empresa_nome": nome(t), "descricao": t.descricao,
@@ -746,10 +743,6 @@ def gestao_financeira(ctx: Ctx):
                   "valor": t.valor_original, "vencimento": t.vencimento, "acao": "Revisar rascunho",
                   "texto": "Recebível em rascunho vindo da venda. Revise antes de confirmar."}
                  for t in rascunhos[:LIMITE_FILA]]
-    decisoes += [{"tipo": "aprovacao", "titulo_id": t.id, "empresa_nome": nome(t), "descricao": t.descricao,
-                  "valor": t.saldo if t.status != "rascunho" else t.valor_original, "vencimento": t.vencimento,
-                  "acao": "Conferir aprovação", "texto": "Pagamento com aprovação pendente."}
-                 for t in sem_aprovacao[:LIMITE_FILA]]
 
     compromissos = None
     if ctx.pode("financeiro.cobrancas.ver"):
@@ -770,9 +763,8 @@ def gestao_financeira(ctx: Ctx):
                      "formula": "Σ saldo aberto a receber com vencimento antes de hoje"},
         "vencidos_qtd": len(vencidos),
         "pagamentos_pendentes": {"valor": soma(Titulo.direcao == "pagar", Titulo.status.in_(dom.EM_ABERTO)),
-                                 "detalhe": f"{len(sem_aprovacao)} aguardam aprovação",
+                                 "detalhe": f"{pagar_abertos} título(s) a pagar em aberto",
                                  "formula": "Σ saldo aberto dos títulos a pagar aberto/parcial"} if ver_pagar else None,
-        "aprovacoes_pendentes": len(sem_aprovacao) if ver_pagar else None,
         "saldo_gerencial": {"valor": op.calcular_caixa(ctx.db).projecao.saldo_atual,
                             "detalhe": "Saldo inicial e movimentos registrados",
                             "formula": "Σ contas (saldo inicial + baixas não estornadas ± transferências)"}
@@ -786,7 +778,7 @@ def gestao_financeira(ctx: Ctx):
 @router.get("/hoje", response_model=HojeOut)
 def hoje_financeiro(ctx: Ctx):
     """KPIs, fila de cobrança e a Leitura do momento DETERMINÍSTICA (app.domain.leitura), com ou sem IA.
-    Respeita o perfil: saldo só com `financeiro.caixa.ver`, aprovações só para quem vê contas a pagar,
+    Respeita o perfil: saldo só com `financeiro.caixa.ver`, a pagar só para quem vê contas a pagar,
     recorrências só com `financeiro.recorrencias.ver` (senão `null`); fila e totais no escopo "só meus registros"."""
     h = hoje()
     escopo = lambda q: _meus_titulos(ctx, q)  # noqa: E731
@@ -812,7 +804,10 @@ def hoje_financeiro(ctx: Ctx):
         "recebiveis_vencidos": {"valor": total_vencido, "detalhe": f"{len(vencidos)} título(s) em aberto",
                                 "formula": "Σ saldo aberto a receber com vencimento antes de hoje"},
         "recebiveis_vencidos_qtd": len(vencidos),
-        "aprovacoes_pendentes": op.aprovacoes_pendentes(ctx.db, escopo) if pode_ver_pagar(ctx) else None,
+        "pagar_em_aberto": {"valor": ctx.db.scalar(escopo(select(func.coalesce(func.sum(Titulo.saldo), 0)).where(
+            Titulo.direcao == "pagar", Titulo.status.in_(dom.EM_ABERTO)))) or dom.ZERO,
+            "detalhe": "Contas a pagar não liquidadas",
+            "formula": "Σ saldo aberto dos títulos a pagar aberto/parcial"} if pode_ver_pagar(ctx) else None,
         "recorrencias_ativas": recorrencias,
         "fila_cobranca": [{"titulo_id": t.id, "empresa_nome": empresas.get(t.empresa_id, "—"),
                            "descricao": t.descricao, "saldo": t.saldo, "vencimento": t.vencimento,

@@ -22,7 +22,7 @@ import { useAuth } from "@/lib/auth";
 import { competencia, data } from "@/lib/format";
 import type { Baixa, Titulo, TituloDetalhe } from "@/lib/tipos-financeiro";
 
-import { CHAVE, Dados, EtiquetaAprovacao, EtiquetaEstado, LIMITE_BAIXA, Limite, ROTULO_FORMA, ROTULO_SIT_COBRANCA, useInvalidarFinanceiro } from "./comum";
+import { CHAVE, Dados, EtiquetaEstado, LIMITE_BAIXA, Limite, ROTULO_FORMA, ROTULO_SIT_COBRANCA, useInvalidarFinanceiro } from "./comum";
 import { FormBaixa, FormMotivo } from "./form-baixa";
 import { FormTitulo } from "./form-titulo";
 
@@ -43,7 +43,6 @@ export function DetalheTitulo({ id, onFechar }: { id: number | null; onFechar: (
         t && (
           <span className="inline-flex flex-wrap items-center gap-2">
             {t.empresa_nome} · <EtiquetaEstado estado={t.estado} />
-            {t.direcao === "pagar" && t.status !== "cancelado" && <EtiquetaAprovacao aprovacao={t.aprovacao} />}
             {t.em_contestacao && <Etiqueta tom="amber">Em contestação</Etiqueta>}
           </span>
         )
@@ -97,10 +96,6 @@ function Conteudo({ t }: { t: TituloDetalhe }) {
   });
 
   const registrar = () => {
-    if (!receber && t.aprovacao !== "aprovado") {
-      notificar.erro("Aprove o pagamento no controle de aprovações primeiro");
-      return;
-    }
     setBaixar(t);
   };
   const pedirCancelamento = () => {
@@ -141,7 +136,7 @@ function Conteudo({ t }: { t: TituloDetalhe }) {
     ["Documento", t.documento ?? "—"],
     ["Origem", origem],
   ];
-  if (!receber) linhas.push(["Aprovação", t.aprovacao === "aprovado" ? `Aprovado por ${t.aprovado_por_nome ?? "—"}` : "Pendente"]);
+  if (!receber && t.aprovacao === "aprovado") linhas.push(["Aprovação (histórico)", `Aprovado por ${t.aprovado_por_nome ?? "—"}`]);
   if (t.status === "cancelado") linhas.push(["Motivo do cancelamento", t.motivo_cancelamento ?? "—"]);
   if (t.observacoes) linhas.push(["Observações", t.observacoes]);
 

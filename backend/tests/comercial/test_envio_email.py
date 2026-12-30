@@ -135,13 +135,13 @@ def test_enviar_proposta_marca_enviada_e_registra(client, demo, marina, emails):
     assert r.status_code == 200 and "PDF" not in r.json()["registro"] and "Status mantido: Enviada." in r.json()["registro"]
 
 
-def test_proposta_com_desconto_sem_aprovacao_mantem_status(client, demo, marina, emails):
+def test_proposta_com_desconto_enviada_por_email_fica_enviada(client, demo, marina, emails):
     op = oportunidade(demo, "Projeto de consultoria")
     p = _proposta(client, marina, op.id, desconto_pct="10", justificativa_desconto="Cliente estratégico")
     r = client.post(f"{API}/propostas/{p['id']}/enviar-email", headers=marina, json=EMAIL)
-    assert r.status_code == 200 and "Status mantido: Rascunho." in r.json()["registro"]
+    assert r.status_code == 200, r.text
     demo.expire_all()
-    assert demo.get(Proposta, p["id"]).status == "rascunho"
+    assert demo.get(Proposta, p["id"]).status == "enviada"
 
 
 def test_proposta_404_403_e_opt_out(client, demo, marina, financeiro, leitura, emails):

@@ -65,23 +65,12 @@ def test_baixa_permissoes_e_404(client, cen):
     assert baixa(client, cen, 9999, "10").status_code == 404
 
 
-def test_pagar_so_baixa_aprovado_e_aprovar_exige_alcada(client, db, cen):
+def test_pagar_recebe_baixa_sem_aprovacao(client, db, cen):
+    """Decisão de 30/12/2026: conta a pagar nasce sem aprovação e pode ser paga direto (Financeiro, sem alçada)."""
     t = novo_titulo(client, cen, direcao="pagar", valor="4200")
-    r = baixa(client, cen, t["id"], "4200")
-    assert r.status_code == 400 and r.json()["detail"] == "Aprove o pagamento no controle de aprovações primeiro"
-    pend = client.get("/api/financeiro/aprovacoes", headers=cen.h_fin).json()
-    assert [x["id"] for x in pend] == [t["id"]]
-    assert client.post(f"{T}/{t['id']}/aprovar", headers=cen.h_fin).status_code == 403
-    r = client.post(f"{T}/{t['id']}/aprovar", headers=cen.h_admin)
-    assert r.status_code == 200 and r.json()["aprovacao"] == "aprovado"
-    assert r.json()["aprovado_por_nome"] == "Usuário Gestor" and r.json()["aprovado_em"]
-    assert client.post(f"{T}/{t['id']}/aprovar", headers=cen.h_admin).status_code == 400
-    assert client.get("/api/financeiro/aprovacoes", headers=cen.h_fin).json() == []
-    assert len(client.get("/api/financeiro/aprovacoes", params={"situacao": "aprovado"}, headers=cen.h_fin).json()) == 1
-    assert baixa(client, cen, t["id"], "4200").status_code == 201
-    receber = novo_titulo(client, cen)
-    assert client.post(f"{T}/{receber['id']}/aprovar", headers=cen.h_admin).status_code == 400
-    assert db.scalar(select(Auditoria).where(Auditoria.acao == "titulo.aprovar")).usuario_nome == "Usuário Gestor"
+    assert t["aprovacao"] is None
+    r = baixa(client, cen, t["id"], "4200", headers=cen.h_fin)
+    assert r.status_code == 201, r.text
 
 
 def test_estorno_exige_motivo_preserva_baixa_e_devolve_saldo(client, db, cen):

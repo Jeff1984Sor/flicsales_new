@@ -68,7 +68,7 @@ export default function FinanceiroGestaoPage() {
           {isPending ? (
             <Skeleton className="h-24 w-full" />
           ) : !g?.decisoes.length ? (
-            <p className="text-sm text-muted">Nada pede decisão agora: sem vencidos, rascunhos ou pagamentos aguardando aprovação.</p>
+            <p className="text-sm text-muted">Nada pede decisão agora: sem recebíveis vencidos nem rascunhos para revisar.</p>
           ) : (
             g.decisoes.map((d) => (
               <Item
@@ -77,9 +77,9 @@ export default function FinanceiroGestaoPage() {
                 linhas={[
                   <>
                     <span className="font-mono">{moeda(d.valor)}</span>
-                    {d.tipo === "aprovacao" ? ` · ${d.texto.toLowerCase()}` : d.vencimento ? ` · vencimento ${data(d.vencimento)}` : ""}
+                    {d.vencimento ? ` · vencimento ${data(d.vencimento)}` : ""}
                   </>,
-                  ...(d.tipo === "aprovacao" ? [] : [d.texto]),
+                  d.texto,
                 ]}
                 acao={
                   <Button variant="outline" size="sm" className="shrink-0" onClick={() => setTitulo(d.titulo_id)}>

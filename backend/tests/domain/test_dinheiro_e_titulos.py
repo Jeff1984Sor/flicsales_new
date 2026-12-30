@@ -116,11 +116,11 @@ def test_baixa_exige_conta_confirmacao_e_aprovacao():
         _baixa(status="rascunho")
     with pytest.raises(RegraViolada, match="cancelado"):
         _baixa(status="cancelado")
-    with pytest.raises(RegraViolada, match="Aprove o pagamento"):
-        _baixa(direcao="pagar", aprovacao="pendente")
-    assert _baixa(direcao="pagar", aprovacao="aprovado") == D("1000.00")
-    assert t.exige_aprovacao("pagar") and not t.exige_aprovacao("receber")
-    assert t.aprovacao_inicial("pagar") == "pendente" and t.aprovacao_inicial("receber") is None
+    # sem aprovação desde 30/12/2026: conta a pagar recebe baixa direto
+    assert _baixa(direcao="pagar", aprovacao=None) == D("1000.00")
+    assert _baixa(direcao="pagar", aprovacao="pendente") == D("1000.00")
+    assert not t.exige_aprovacao("pagar") and not t.exige_aprovacao("receber")
+    assert t.aprovacao_inicial("pagar") is None and t.aprovacao_inicial("receber") is None
 
 
 def test_aplicar_baixa_parcial_total_e_estorno():
@@ -180,8 +180,8 @@ def test_aprovacao_de_pagamento():
     ("empresa_id", 1, 2),
     ("vencimento", HOJE, date(2026, 12, 1)),
 ])
-def test_editar_campo_da_alcada_de_pagar_aprovado_exige_nova_aprovacao(campo, antes, depois):
-    assert t.exige_nova_aprovacao(direcao="pagar", aprovacao="aprovado", antes={campo: antes}, mudancas={campo: depois})
+def test_editar_pagar_aprovado_nao_exige_mais_aprovacao(campo, antes, depois):
+    assert not t.exige_nova_aprovacao(direcao="pagar", aprovacao="aprovado", antes={campo: antes}, mudancas={campo: depois})
 
 
 def test_edicao_que_nao_toca_a_alcada_mantem_aprovacao():

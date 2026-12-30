@@ -65,7 +65,7 @@ def test_proposta_validacoes():
     with pytest.raises(RegraViolada, match="Registre a justificativa do desconto"):
         prop.validar_proposta(quantidade=1, preco_unitario="10", desconto_pct=5, justificativa_desconto=" ")
     assert prop.validar_proposta(quantidade=1, preco_unitario="10", desconto_pct=100, justificativa_desconto="Cortesia") == D("0.00")
-    assert prop.exige_aprovacao_desconto(5) and not prop.exige_aprovacao_desconto(0)
+    assert not prop.exige_aprovacao_desconto(5) and not prop.exige_aprovacao_desconto(0)  # aprovação acabou
     assert prop.proxima_versao([1, 2]) == 3 and prop.proxima_versao([]) == 1
 
 

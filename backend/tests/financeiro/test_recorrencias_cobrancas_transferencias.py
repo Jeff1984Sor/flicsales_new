@@ -80,11 +80,11 @@ def test_gerar_competencia_respeita_frequencia_e_situacao(client, cen):
     assert r.json()["detail"] == "A recorrência deve estar ativa"
 
 
-def test_recorrencia_a_pagar_gera_titulo_pendente_de_aprovacao(client, cen):
+def test_recorrencia_a_pagar_gera_titulo_sem_aprovacao(client, cen):
     rec = _rec(client, cen, direcao="pagar", empresa_id=cen.fornecedor.id).json()
     t = client.post(f"{R}/{rec['id']}/gerar", json={"competencia": competencia_de(cen.hoje)},
                     headers=cen.h_admin).json()
-    assert t["direcao"] == "pagar" and t["aprovacao"] == "pendente"
+    assert t["direcao"] == "pagar" and t["aprovacao"] is None
 
 
 def test_worker_gera_proxima_competencia_ate_30_dias_e_e_idempotente(client, db, cen):

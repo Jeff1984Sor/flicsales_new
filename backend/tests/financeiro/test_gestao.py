@@ -22,19 +22,14 @@ def test_gestao_kpis_fila_e_compromissos(client, cen):
     g = g.json()
     assert g["recebiveis_abertos"]["valor"] == "24300.00"
     assert g["vencidos"]["valor"] == "6000.00" and g["vencidos_qtd"] == 1
-    assert g["pagamentos_pendentes"]["valor"] == "4200.00" and g["aprovacoes_pendentes"] == 1
-    assert g["pagamentos_pendentes"]["detalhe"] == "1 aguardam aprovação"
+    assert g["pagamentos_pendentes"]["valor"] == "4200.00"
+    assert g["pagamentos_pendentes"]["detalhe"] == "1 título(s) a pagar em aberto"
     assert g["saldo_gerencial"] is not None
     tipos = {(d["tipo"], d["titulo_id"], d["acao"]) for d in g["decisoes"]}
     assert ("vencido", vencido["id"], "Revisar recebível") in tipos
-    assert ("aprovacao", pagar["id"], "Conferir aprovação") in tipos
+    assert all(d["titulo_id"] != pagar["id"] for d in g["decisoes"])  # pagamento não passa por aprovação
     [c] = g["compromissos"]
     assert c["assunto"] == "Acompanhar parcela Ponto Norte" and c["valor_prometido"] == "6000.00"
-
-    # aprovado sai da fila de decisões
-    client.post(f"/api/financeiro/titulos/{pagar['id']}/aprovar", headers=cen.h_admin)
-    g = client.get("/api/financeiro/gestao", headers=cen.h_fin).json()
-    assert g["aprovacoes_pendentes"] == 0 and all(d["tipo"] != "aprovacao" for d in g["decisoes"])
 
 
 def test_gestao_respeita_o_perfil(client, db, cen):
@@ -44,5 +39,4 @@ def test_gestao_respeita_o_perfil(client, db, cen):
     g = client.get("/api/financeiro/gestao", headers=h)
     assert g.status_code == 200, g.text
     g = g.json()
-    assert g["pagamentos_pendentes"] is None and g["saldo_gerencial"] is None and g["aprovacoes_pendentes"] is None
-    assert all(d["tipo"] != "aprovacao" for d in g["decisoes"])
+    assert g["pagamentos_pendentes"] is None and g["saldo_gerencial"] is None

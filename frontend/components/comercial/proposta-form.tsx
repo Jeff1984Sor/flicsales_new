@@ -177,6 +177,10 @@ function Corpo({ proposta, oportunidadeId, onFechar }: { proposta?: Proposta | n
               {s.rotulo}
             </option>
           ))}
+          {/* proposta antiga ainda "aprovada internamente": mantém o status ao salvar */}
+          {proposta && !STATUS_PROPOSTA.some((s) => s.valor === proposta.status) && (
+            <option value={proposta.status}>{proposta.status === "aprovada_internamente" ? "Aprovada internamente" : "Em aprovação"}</option>
+          )}
         </NativeSelect>
       </CampoDrawer>
       <CampoDrawer rotulo="Justificativa / aprovação de desconto" obrigatorio={Number(desc) > 0} dica="Desconto passa por aprovação interna antes do envio." className="col-span-full">

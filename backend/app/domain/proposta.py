@@ -35,8 +35,9 @@ def validar_proposta(*, quantidade, preco_unitario, desconto_pct, justificativa_
 
 
 def exige_aprovacao_desconto(desconto_pct) -> bool:
-    """Desconto > 0 passa por Aprovações (FIN-06) antes de enviar."""
-    return _dec(desconto_pct or 0) > 0
+    """Decisão do Jefferson (30/12/2026): desconto não passa mais por aprovação; basta a justificativa
+    (validar_proposta continua exigindo-a para desconto > 0)."""
+    return False
 
 
 def proxima_versao(versoes_existentes: list[int]) -> int:

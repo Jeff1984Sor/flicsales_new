@@ -2,7 +2,7 @@
 
 - status guardado: rascunho | aberto | parcial | liquidado | cancelado; "vencido" é DERIVADO (status_exibido).
 - Confirmar título (rascunho → aberto) NÃO é baixa.
-- Baixa: valor > 0 e ≤ saldo aberto; data entre a data-base da conta e hoje; conta cadastrada; a pagar só aprovado.
+- Baixa: valor > 0 e ≤ saldo aberto; data entre a data-base da conta e hoje; conta cadastrada. (Desde 30/12/2026 conta a pagar não passa por aprovação.)
 - Baixa nunca é apagada: corrigir é ESTORNAR (com motivo). Estorno devolve o valor ao saldo.
 - Título com baixa ativa não tem valor editado nem é cancelado (estorne antes). Cancelar exige motivo.
 """
@@ -50,8 +50,9 @@ def validar_valor(valor) -> Decimal:
 
 
 def exige_aprovacao(direcao: str) -> bool:
-    """Conta a pagar só recebe baixa se aprovada (alçada em Aprovações)."""
-    return direcao == "pagar"
+    """Decisão do Jefferson (30/12/2026): a aprovação de contas a pagar acabou; a conta pode ser paga direto.
+    O campo `aprovacao` fica no banco só como histórico das aprovações antigas."""
+    return False
 
 
 def aprovacao_inicial(direcao: str) -> str | None:
@@ -115,7 +116,7 @@ CAMPOS_DA_ALCADA = ("valor_original", "empresa_id", "vencimento")
 def exige_nova_aprovacao(*, direcao: str, aprovacao: str | None, antes: dict, mudancas: dict) -> bool:
     """Conta a pagar já aprovada cuja edição muda valor, fornecedor ou vencimento volta para "pendente"
     (senão a alçada seria burlada: aprova R$ 100 e paga R$ 90 mil)."""
-    if direcao != "pagar" or aprovacao != "aprovado":
+    if not exige_aprovacao(direcao) or direcao != "pagar" or aprovacao != "aprovado":
         return False
     return any(c in mudancas and mudancas[c] != antes.get(c) for c in CAMPOS_DA_ALCADA)
 

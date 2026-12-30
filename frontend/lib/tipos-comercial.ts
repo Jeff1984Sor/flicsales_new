@@ -497,8 +497,6 @@ export type StatusProposta = "rascunho" | "em_aprovacao" | "aprovada_internament
 
 export const STATUS_PROPOSTA: { valor: StatusProposta; rotulo: string }[] = [
   { valor: "rascunho", rotulo: "Rascunho" },
-  { valor: "em_aprovacao", rotulo: "Em aprovação" },
-  { valor: "aprovada_internamente", rotulo: "Aprovada internamente" },
   { valor: "enviada", rotulo: "Enviada" },
   { valor: "aceita", rotulo: "Aceita" },
   { valor: "recusada", rotulo: "Recusada" },

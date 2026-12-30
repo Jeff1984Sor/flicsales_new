@@ -2,7 +2,7 @@
 
 /**
  * TelaTitulos — "A receber" e "A pagar" (protótipo `finance`): chips de estado (com "Vencido" derivado), busca,
- * Exportar CSV, tabela (empresa/descrição, valor original, saldo aberto, vencimento, estado [+ aprovação], comandos)
+ * Exportar CSV, tabela (empresa/descrição, valor original, saldo aberto, vencimento, estado, comandos)
  * e drawers (detalhe, novo). Alt+N abre um novo título desta direção. `?novo=1` abre o formulário e `?titulo=<id>`
  * abre o detalhe (links do Hoje e de outras telas).
  */
@@ -25,7 +25,7 @@ import { data, numero } from "@/lib/format";
 import type { ContagensEstado, Direcao, FiltroEstado, Titulo } from "@/lib/tipos-financeiro";
 import type { Pagina } from "@/lib/types";
 
-import { CHAVE, EtiquetaAprovacao, EtiquetaEstado, Limite, ROTULO_ESTADO } from "./comum";
+import { CHAVE, EtiquetaEstado, Limite, ROTULO_ESTADO } from "./comum";
 import { DetalheTitulo } from "./detalhe-titulo";
 import { FormTitulo } from "./form-titulo";
 
@@ -102,7 +102,6 @@ export function TelaTitulos({ direcao }: { direcao: Direcao }) {
       celula: (t) => (
         <div className="flex flex-col items-start gap-1">
           <EtiquetaEstado estado={t.estado} />
-          {pagar && t.status !== "cancelado" && <EtiquetaAprovacao aprovacao={t.aprovacao} />}
         </div>
       ),
     },
@@ -159,7 +158,6 @@ export function TelaTitulos({ direcao }: { direcao: Direcao }) {
     { titulo: "Valor original", valor: (t) => t.valor_original.replace(".", ",") },
     { titulo: "Saldo aberto", valor: (t) => t.saldo.replace(".", ",") },
     { titulo: "Estado", valor: (t) => ROTULO_ESTADO[t.estado] },
-    ...(pagar ? [{ titulo: "Aprovação", valor: (t: Titulo) => (t.aprovacao === "aprovado" ? "Aprovado" : "Pendente") }] : []),
     { titulo: "Categoria", valor: (t) => t.categoria_nome },
     { titulo: "Centro de custo", valor: (t) => t.centro_custo_nome },
     { titulo: "Responsável", valor: (t) => t.responsavel_nome },
@@ -203,7 +201,7 @@ export function TelaTitulos({ direcao }: { direcao: Direcao }) {
         carregando={lista.isPending}
         vazio={{
           titulo: estado === "todos" && !busca ? "Nenhum lançamento ainda." : "Nada com estes filtros.",
-          descricao: pagar ? "Registre obrigações para acompanhar vencimentos e aprovações." : "Vendas ganhas chegam aqui como recebíveis em rascunho.",
+          descricao: pagar ? "Registre obrigações para acompanhar vencimentos e pagamentos." : "Vendas ganhas chegam aqui como recebíveis em rascunho.",
           acao: <Button onClick={() => setNovo(true)}>+ Lançamento</Button>,
         }}
         paginacao={lista.data ? { pagina, porPagina: POR_PAGINA, total: lista.data.total, onChange: setPagina } : undefined}

@@ -39,7 +39,8 @@ sem duplicação → confirmar título → registrar recebimento parcial → con
 2. **Baixa** (recebimento/pagamento) é gerencial: valor > 0 e ≤ saldo aberto; data entre a data-base da conta e hoje;
    conta cadastrada. Parcial mantém saldo. **Nunca apagar baixa**: corrigir é **estornar** (com motivo; movimento preservado).
 3. Título com baixa ativa **não** pode ter valor editado nem ser cancelado — estorne antes. Cancelar exige motivo.
-4. Conta a pagar só recebe baixa se **aprovada** (Aprovações).
+4. **Sem aprovação** (decisão de 30/12/2026): conta a pagar recebe baixa direto e desconto de proposta não passa por
+   aprovação. A tela Aprovações saiu; `titulo.aprovacao` fica só como histórico.
 5. **Transferência** entre contas não é receita nem despesa; contas diferentes, valor > 0.
 6. **Recorrência** gera título em rascunho por **competência**, sem duplicar, só dentro da vigência e compatível com a
    frequência (mensal/trimestral/anual); dia de vencimento 1–28.

@@ -143,12 +143,12 @@ def test_proposta_por_whatsapp_manda_pdf_e_marca_enviada(client, demo, marina, c
     assert conectado.enviados[1].keys() == {"number", "text"}
 
 
-def test_proposta_com_desconto_mantem_status(client, demo, marina, conectado, monkeypatch):
+def test_proposta_com_desconto_fica_enviada(client, demo, marina, conectado, monkeypatch):
     monkeypatch.setattr(sv, "gerar_pdf_proposta", lambda db, p: b"%PDF-falso")
     op = oportunidade(demo, "Projeto de consultoria")
     p = _proposta(client, marina, op.id, desconto_pct="10", justificativa_desconto="Cliente estratégico")
     r = client.post(f"{API}/propostas/{p['id']}/enviar-whatsapp", headers=marina, json=ZAP)
-    assert r.status_code == 200 and "Status mantido: Rascunho." in r.json()["registro"]
+    assert r.status_code == 200 and "Proposta marcada como Enviada." in r.json()["registro"]  # sem aprovação
 
 
 def test_proposta_404_403_e_opt_out(client, demo, marina, financeiro, leitura, conectado, monkeypatch):

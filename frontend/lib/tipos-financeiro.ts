@@ -287,7 +287,7 @@ export interface FilaCobranca {
 }
 
 export interface DecisaoFinanceira {
-  tipo: "vencido" | "rascunho" | "aprovacao";
+  tipo: "vencido" | "rascunho";
   titulo_id: number;
   empresa_nome: string;
   descricao: string;
@@ -304,7 +304,6 @@ export interface GestaoFinanceira {
   vencidos: Indicador;
   vencidos_qtd: number;
   pagamentos_pendentes: Indicador | null;
-  aprovacoes_pendentes: number | null;
   saldo_gerencial: Indicador | null;
   decisoes: DecisaoFinanceira[];
   compromissos: Cobranca[] | null;
@@ -318,7 +317,7 @@ export interface HojeFinanceiro {
   recebiveis_vencidos: Indicador;
   recebiveis_vencidos_qtd: number;
   /** null = perfil não vê contas a pagar. */
-  aprovacoes_pendentes: number | null;
+  pagar_em_aberto: Indicador | null;
   /** null = perfil sem financeiro.recorrencias.ver. */
   recorrencias_ativas: number | null;
   fila_cobranca: FilaCobranca[];

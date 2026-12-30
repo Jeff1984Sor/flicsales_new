@@ -59,7 +59,7 @@ def test_proposta_validacoes(client, marina, demo):
     assert r.status_code == 400 and "Duplicar" in r.json()["detail"]
 
 
-def test_proposta_com_desconto_precisa_de_aprovacao(client, marina, gestor, demo):
+def test_proposta_com_desconto_envia_sem_aprovacao(client, marina, gestor, demo):
     op = oportunidade(demo, "Projeto de consultoria")
     r = client.post(f"{API}/propostas", headers=marina, json=_proposta(
         op.id, desconto_pct="10", justificativa_desconto="Contrato de 12 meses"))
@@ -67,15 +67,7 @@ def test_proposta_com_desconto_precisa_de_aprovacao(client, marina, gestor, demo
     p = r.json()
     assert p["total"] == "21600.00"
     r = client.patch(f"{API}/propostas/{p['id']}", headers=marina, json={"status": "enviada"})
-    assert r.status_code == 400
-    assert r.json()["detail"] == "Proposta com desconto precisa de aprovação interna antes do envio."
-    # Comercial não aprova (alçada do Gestor)
-    r = client.patch(f"{API}/propostas/{p['id']}", headers=marina, json={"status": "aprovada_internamente"})
-    assert r.status_code == 403
-    r = client.patch(f"{API}/propostas/{p['id']}", headers=gestor, json={"status": "aprovada_internamente"})
-    assert r.status_code == 200
-    r = client.patch(f"{API}/propostas/{p['id']}", headers=marina, json={"status": "enviada"})
-    assert r.status_code == 200
+    assert r.status_code == 200 and r.json()["status"] == "enviada"  # justificativa basta (sem aprovação)
 
 
 def test_proposta_404_403_so_meus(client, marina, financeiro, demo, so_meus):

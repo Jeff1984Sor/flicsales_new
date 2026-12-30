@@ -367,7 +367,7 @@ class FilaCobranca(Schema):
 
 
 class DecisaoFinanceira(Schema):
-    tipo: str  # vencido | rascunho | aprovacao
+    tipo: str  # vencido | rascunho
     titulo_id: int
     empresa_nome: str
     descricao: str
@@ -384,7 +384,6 @@ class GestaoFinanceiraOut(Schema):
     vencidos: Indicador
     vencidos_qtd: int
     pagamentos_pendentes: Indicador | None  # None = perfil não vê contas a pagar
-    aprovacoes_pendentes: int | None
     saldo_gerencial: Indicador | None  # None = perfil sem financeiro.caixa.ver
     decisoes: list[DecisaoFinanceira]
     compromissos: list[CobrancaOut] | None  # None = perfil sem financeiro.cobrancas.ver
@@ -396,7 +395,7 @@ class HojeOut(Schema):
     saldo_gerencial: Indicador | None  # None = perfil sem financeiro.caixa.ver (a tela esconde o KPI)
     recebiveis_vencidos: Indicador
     recebiveis_vencidos_qtd: int
-    aprovacoes_pendentes: int | None  # None = perfil não vê contas a pagar
+    pagar_em_aberto: Indicador | None  # None = perfil não vê contas a pagar
     recorrencias_ativas: int | None  # None = perfil sem financeiro.recorrencias.ver
     fila_cobranca: list[FilaCobranca]
     leitura: dict[str, Any]

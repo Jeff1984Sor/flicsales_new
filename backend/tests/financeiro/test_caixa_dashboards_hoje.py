@@ -65,7 +65,7 @@ def test_hoje_com_dados_da_demonstracao(client, db, admin, token_admin):
     h = r.json()
     assert h["saldo_gerencial"]["valor"] == "25000.00"
     assert (h["recebiveis_vencidos"]["valor"], h["recebiveis_vencidos_qtd"]) == ("6000.00", 1)
-    assert h["aprovacoes_pendentes"] == 1 and h["recorrencias_ativas"] == 1
+    assert h["pagar_em_aberto"]["valor"] == "7200.00" and h["recorrencias_ativas"] == 1
     assert [f["empresa_nome"] for f in h["fila_cobranca"]] == ["Ponto Norte"]
     assert h["leitura"]["titulo"] == "Recebível vencido pede ação" and h["leitura"]["origem"] == "regras"
     assert "Ponto Norte" in h["leitura"]["evidencias"][0]["texto"]

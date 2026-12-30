@@ -457,7 +457,8 @@ def _titulo_pagar(client, h, db, valor="4200.00") -> dict:
     emp = db.scalar(select(Empresa).where(Empresa.nome == "Espaço Compartilhado"))
     r = client.post("/api/financeiro/titulos", json={
         "direcao": "pagar", "empresa_id": emp.id, "descricao": "Aluguel", "vencimento": str(hoje() + timedelta(days=5)),
-        "valor_original": valor, "responsavel_id": _u(db, "fin").id, "rascunho": False}, headers=h)
+        "valor_original": valor, "responsavel_id": _u(db, "fin").id, "rascunho": False,
+        "aprovacao": "pendente"}, headers=h)  # sem aprovação por padrão desde 30/12/2026: o fluxo só roda se pedirem
     assert r.status_code == 201, r.text
     return r.json()
 

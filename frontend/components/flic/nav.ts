@@ -15,7 +15,6 @@
  */
 import {
   ArrowLeftRight,
-  BadgeCheck,
   BookOpenCheck,
   Bot,
   Boxes,
@@ -161,7 +160,6 @@ export const MODULOS: Modulo[] = [
       {
         titulo: "Controle",
         itens: [
-          { label: "Aprovações", href: "/financeiro/aprovacoes", icone: BadgeCheck, recurso: "financeiro.aprovacoes" },
           { label: "Baixas e estornos", href: "/financeiro/baixas", icone: RotateCcw, recurso: "financeiro.baixas" },
           { label: "Transferências", href: "/financeiro/transferencias", icone: ArrowLeftRight, recurso: "financeiro.caixa" },
           { label: "Dashboards", href: "/financeiro/dashboards", icone: ChartNoAxesCombined, recurso: "financeiro.caixa" },

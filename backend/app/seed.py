@@ -233,7 +233,7 @@ def demo(db: Session, hoje: date) -> bool:
            origem_recorrencia_id=rec.id, competencia=competencia_de(venc_mensalidade))
     titulo("receber", lume, "Implantação • parcela única", "8500", hoje + timedelta(days=13), parcela=1,
            parcelas_total=1, forma="boleto")
-    titulo("pagar", espaco, "Aluguel", "4200", hoje + timedelta(days=5), aprovacao="pendente", forma="boleto")
+    titulo("pagar", espaco, "Aluguel", "4200", hoje + timedelta(days=5), forma="boleto")
     titulo("pagar", nuvem, "Serviços de tecnologia", "3000", hoje + timedelta(days=8), aprovacao="aprovado",
            forma="cartao", aprovado_por_id=francine.id)
     db.flush()

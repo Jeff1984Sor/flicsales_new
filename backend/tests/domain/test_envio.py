@@ -67,7 +67,7 @@ def test_textos_registrados():
 
 @pytest.mark.parametrize("status, desconto, esperado", [
     ("rascunho", Decimal("0"), "enviada"),
-    ("rascunho", Decimal("5"), "rascunho"),  # desconto sem aprovação interna: não muda
+    ("rascunho", Decimal("5"), "enviada"),  # desconto não passa mais por aprovação
     ("aprovada_internamente", Decimal("5"), "enviada"),
     ("em_aprovacao", Decimal("5"), "em_aprovacao"),
     ("enviada", Decimal("0"), "enviada"),

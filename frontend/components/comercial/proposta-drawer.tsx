@@ -30,7 +30,9 @@ import { type Proposta, STATUS_PROPOSTA } from "@/lib/tipos-comercial";
 import { useInvalidarComercial } from "./dados";
 import { PropostaForm } from "./proposta-form";
 
-export const rotuloStatusProposta = (s: string) => STATUS_PROPOSTA.find((x) => x.valor === s)?.rotulo ?? s;
+// "em aprovação"/"aprovada internamente" só aparecem em propostas antigas (aprovação de desconto acabou em 30/12/2026)
+const STATUS_ANTIGOS: Record<string, string> = { em_aprovacao: "Em aprovação", aprovada_internamente: "Aprovada internamente" };
+export const rotuloStatusProposta = (s: string) => STATUS_PROPOSTA.find((x) => x.valor === s)?.rotulo ?? STATUS_ANTIGOS[s] ?? s;
 export const tomStatusProposta = (s: string): TomEtiqueta =>
   s === "aceita" ? "green" : s === "recusada" ? "amber" : s === "aprovada_internamente" || s === "enviada" ? "azul" : "neutra";
 
@@ -88,7 +90,7 @@ export function PropostaDrawer({ proposta, onTrocar }: { proposta: Proposta | nu
               </p>
               {Number(doc.desconto_pct) > 0 && (
                 <p className="mt-3 text-xs text-muted">
-                  Justificativa do desconto: {doc.justificativa_desconto ?? "—"}. Desconto passa por aprovação interna antes do envio.
+                  Justificativa do desconto: {doc.justificativa_desconto ?? "—"}.
                 </p>
               )}
             </div>

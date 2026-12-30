@@ -26,9 +26,9 @@ def test_criar_em_rascunho(client, cen):
     assert novo_titulo(client, cen, rascunho=True)["status"] == "rascunho"
 
 
-def test_pagar_nasce_pendente_e_aprovar_na_criacao_exige_alcada(client, cen):
+def test_pagar_nasce_sem_aprovacao_e_aprovar_explicito_exige_alcada(client, cen):
     t = novo_titulo(client, cen, direcao="pagar")
-    assert t["aprovacao"] == "pendente"
+    assert t["aprovacao"] is None  # sem aprovação desde 30/12/2026
     corpo = {"direcao": "pagar", "empresa_id": cen.fornecedor.id, "descricao": "Aluguel", "vencimento": str(cen.hoje),
              "valor_original": "4200", "responsavel_id": cen.fin_id, "aprovacao": "aprovado"}
     assert client.post(URL, json=corpo, headers=cen.h_fin).status_code == 403

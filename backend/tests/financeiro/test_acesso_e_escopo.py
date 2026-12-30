@@ -16,24 +16,20 @@ URL = "/api/financeiro/titulos"
 
 
 # ---------------------------------------------------------------- 1. alçada
-def test_editar_valor_de_pagar_aprovado_volta_para_pendente(client, db, cen):
+def test_editar_valor_de_pagar_nao_exige_aprovacao(client, db, cen):
+    """Sem aprovação desde 30/12/2026: editar valor de conta a pagar não trava o pagamento."""
     t = novo_titulo(client, cen, direcao="pagar", valor="100.00", responsavel_id=cen.fin_id)
-    assert client.post(f"{URL}/{t['id']}/aprovar", headers=cen.h_admin).status_code == 200
-    r = client.patch(f"{URL}/{t['id']}", json={"valor_original": "90000.00"}, headers=cen.h_fin)
-    assert r.status_code == 200
-    assert r.json()["aprovacao"] == "pendente" and r.json()["aprovado_por_nome"] is None
-    r = baixa(client, cen, t["id"], "90000.00", headers=cen.h_fin)
-    assert r.status_code == 400 and "aprova" in r.json()["detail"].lower()
-    aud = db.scalars(select(Auditoria).where(Auditoria.acao == "titulo.editar")).all()[-1]
-    assert "aprovacao" in (aud.antes_json or {}) and (aud.depois_json or {}).get("aprovacao") == "pendente"
+    r = client.patch(f"{URL}/{t['id']}", json={"valor_original": "900.00"}, headers=cen.h_fin)
+    assert r.status_code == 200 and r.json()["aprovacao"] is None
+    assert baixa(client, cen, t["id"], "900.00", headers=cen.h_fin).status_code == 201
 
 
-def test_editar_empresa_ou_vencimento_de_pagar_aprovado_exige_nova_aprovacao(client, db, cen):
+def test_editar_empresa_ou_vencimento_de_pagar_aprovado_mantem_historico(client, db, cen):
     for campo, valor in (("vencimento", str(cen.hoje + timedelta(days=5))), ("empresa_id", cen.cliente.id)):
         t = novo_titulo(client, cen, direcao="pagar")
         client.post(f"{URL}/{t['id']}/aprovar", headers=cen.h_admin)
         r = client.patch(f"{URL}/{t['id']}", json={campo: valor}, headers=cen.h_fin)
-        assert r.status_code == 200 and r.json()["aprovacao"] == "pendente", campo
+        assert r.status_code == 200 and r.json()["aprovacao"] == "aprovado", campo  # histórico antigo fica
 
 
 def test_editar_descricao_de_pagar_aprovado_mantem_aprovacao(client, cen):
@@ -54,9 +50,9 @@ def test_comercial_no_hoje_financeiro_nao_ve_saldo_de_caixa(client, db, cen):
     h = _comercial(client, db)
     r = client.get("/api/financeiro/hoje", headers=h)
     assert r.status_code == 200
-    assert r.json()["saldo_gerencial"] is None and r.json()["aprovacoes_pendentes"] is None
+    assert r.json()["saldo_gerencial"] is None and r.json()["pagar_em_aberto"] is None
     r = client.get("/api/financeiro/hoje", headers=cen.h_fin).json()
-    assert r["saldo_gerencial"]["valor"] == "26000.00" and r["aprovacoes_pendentes"] == 0
+    assert r["saldo_gerencial"]["valor"] == "26000.00" and r["pagar_em_aberto"] is not None
 
 
 def test_comercial_nao_lista_nem_abre_contas_a_pagar(client, db, cen):
@@ -103,7 +99,7 @@ def test_hoje_restrito_so_ve_a_propria_fila_e_totais(client, db, cen):
     r = client.get("/api/financeiro/hoje", headers=h).json()
     assert [f["titulo_id"] for f in r["fila_cobranca"]] == [meu["id"]]
     assert r["recebiveis_vencidos"]["valor"] == "300.00" and r["recebiveis_vencidos_qtd"] == 1
-    assert r["aprovacoes_pendentes"] == 0
+    assert (r["pagar_em_aberto"] or {"valor": "0.00"})["valor"] == "0.00"  # a pagar de outro não conta
     assert "Sigiloso" not in str(r["leitura"])
 
 
